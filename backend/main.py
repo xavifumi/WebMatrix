@@ -330,7 +330,17 @@ async def lifespan(_):
         p.stop()
 
 
+VERSION = "0.1.4"
 app = FastAPI(lifespan=lifespan)
+
+
+@app.middleware("http")
+async def no_cache(request: Request, call_next):
+    """El panel (HTML/JS) nunca se guarda en caché: tras actualizar siempre se ve la versión nueva."""
+    resp = await call_next(request)
+    if not request.url.path.startswith("/api/"):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
 
 
 @app.get("/api/state")
@@ -341,7 +351,7 @@ def state():
         st = outputs.status(o["id"]) if o["kind"] == "push" else {"state": "available" if o["enabled"] else "off"}
         outs.setdefault(o["channel"], []).append({**o, "status": st})
     chans = [{**c, "outputs": outs.get(c["name"], [])} for c in view["channels"]]
-    return {**view, "channels": chans, "usage": usage(), "public": PORTS,
+    return {**view, "version": VERSION, "channels": chans, "usage": usage(), "public": PORTS,
             "events": [{"ts": a, "channel": b, "type": c, "message": d} for a, b, c, d in ev]}
 
 

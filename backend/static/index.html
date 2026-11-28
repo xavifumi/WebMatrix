@@ -85,6 +85,19 @@ dialog{--sf:#161a1f;--sf2:#1c2128;--bd:#272e37;--tx:#e8ebef;--mu:#a3adb8;--ac:#2
 dialog::backdrop{background:rgba(0,0,0,.6)}
 dialog label{display:block;margin-top:12px;color:var(--mu)}
 @media(max-width:900px){.oh{display:none}.or{grid-template-columns:1fr 1fr}}
+.nv{width:100%;justify-content:flex-start;background:transparent;border-color:transparent}
+.nv.on{background:var(--sf2);border-color:var(--ac)}
+.rec{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 12px;background:var(--sf2);border-radius:8px;margin-top:12px}
+.bar{height:8px;border-radius:4px;background:var(--sf2);overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:var(--ac)}
+.fl{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--mu)}.fl .in{margin-top:0}
+.tm{width:110px;text-align:center}
+.btnlink{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--bd);border-radius:8px;background:var(--sf2);color:var(--tx);text-decoration:none}
+.rr,.rh{display:grid;grid-template-columns:1.4fr 1.3fr .8fr .9fr .8fr 1fr auto auto;gap:16px;align-items:center}
+.rh{padding:0 12px 4px;color:var(--mu);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+.rr{padding:6px 12px;background:var(--sf2);border-radius:10px;margin-top:8px;border:1px solid transparent}
+.rr.sel{border-color:var(--ac)}
+#tl{cursor:crosshair;touch-action:none}
+@media(max-width:900px){.rh{display:none}.rr{grid-template-columns:1fr 1fr}}
 .vt.ok{color:var(--ok)}.vt.warn{color:var(--wn)}.vt.bad{color:var(--er)}.vt.off{color:var(--mu)}
 .ev{display:grid;grid-template-columns:70px 1fr;gap:12px}
 pre{background:var(--sf2);padding:12px;border-radius:8px;overflow:auto;margin:8px 0}
@@ -119,13 +132,50 @@ pre{background:var(--sf2);padding:12px;border-radius:8px;overflow:auto;margin:8p
 <label class="mu" for="chname">Nombre (minúsculas, números, - y _)</label>
 <input id="chname" class="in" required maxlength="40" pattern="[a-z0-9][a-z0-9_-]*" autocomplete="off" placeholder="evento">
 <div id="cherr" style="margin:8px 0;color:var(--er)" role="alert"></div>
-<button type="submit" class="pri">Crear canal</button></form></details></aside>
+<button type="submit" class="pri">Crear canal</button></form></details>
+<h2 style="margin-top:16px">Gestión</h2>
+<button type="button" class="nv" id="nav-rec">Grabaciones</button></aside>
 <main>
 <section class="pn" id="empty" hidden>
 <h3>Aún no hay canales</h3>
 <p>Pulsa «Nuevo canal», copia los datos de entrada en tu encoder (OBS, vMix, hardware) y la señal aparecerá aquí. Cada entrada, main y backup, tiene su propia clave.</p>
 <p class="mu">Sin encoder: <span class="mono">./scripts/test-sources.sh localhost NOMBRE</span></p>
 </section>
+<div id="recview" hidden style="display:flex;flex-direction:column;gap:20px">
+<div class="row" style="flex-wrap:wrap;gap:16px;align-items:flex-end">
+<h1>Grabaciones</h1><span class="sp"></span>
+<label class="fl">Canal<select id="rf-ch" class="in"><option value="">Todos los canales</option></select></label>
+<label class="fl">Fecha<input id="rf-day" class="in" type="date"></label>
+<div style="min-width:220px"><div class="row mu"><span>Disco</span><span class="sp"></span><span id="rd-txt"></span></div><div class="bar"><i id="rd-bar" style="width:0"></i></div><span class="mu" id="rd-ret"></span></div>
+</div>
+<div class="cols">
+<section class="pn">
+<h3 id="rv-title">Selecciona una grabación</h3>
+<div class="vid"><video id="rv" controls playsinline></video><div class="vmsg" id="rv-msg" style="pointer-events:none"></div></div>
+<h3 style="margin-top:18px">Línea de tiempo</h3>
+<svg id="tl" viewBox="0 0 880 70" role="img" aria-label="Línea de tiempo del día con las grabaciones" style="width:100%;height:auto;background:var(--sf2);border-radius:8px"></svg>
+<div class="row mu" style="margin-top:8px;gap:20px;flex-wrap:wrap"><span><span class="dot g" style="background:var(--ac)"></span> Grabado</span><span><span class="dot r"></span> En curso</span><span><span class="dot a"></span> Selección</span><span class="sp"></span><span>Pulsa para saltar · arrastra para elegir un fragmento</span></div>
+<h3 style="margin-top:18px">Recortar fragmento</h3>
+<div class="row" style="flex-wrap:wrap;gap:12px;align-items:flex-end">
+<label class="fl">Entrada<input id="rv-in" class="in tm mono" value="00:00:00"></label><button type="button" id="rv-mark-in">Usar tiempo actual</button>
+<label class="fl">Salida<input id="rv-out" class="in tm mono" value="00:00:00"></label><button type="button" id="rv-mark-out">Usar tiempo actual</button>
+<div><span class="mu">Duración</span><br><b id="rv-dur">00:00:00</b> <span class="mu" id="rv-est"></span></div>
+<span class="sp"></span>
+<div class="seg" role="radiogroup" aria-label="Tipo de corte"><label><input type="radio" name="cut" value="fast" checked><span>Rápido</span></label><label><input type="radio" name="cut" value="precise"><span>Preciso</span></label></div>
+</div>
+<p class="mu" style="margin:8px 0 14px">Rápido ajusta el corte al keyframe más cercano (hasta 2 s) y no reencoda. Preciso corta al fotograma y tarda más.</p>
+<div class="row" style="gap:12px"><button type="button" class="pri" id="rv-export">Crear fragmento</button><span class="mu" id="rv-exmsg" role="status"></span></div>
+</section>
+<div style="display:flex;flex-direction:column;gap:20px;min-width:0">
+<section class="pn"><h3>Detalles</h3><dl id="rv-det"></dl>
+<div class="row" style="flex-wrap:wrap;margin-top:16px;gap:10px"><button type="button" class="pri" id="rv-dl">Descargar completa</button><button type="button" class="dg" id="rv-del">Eliminar</button></div></section>
+<section class="pn"><h3>Exportaciones</h3><ul id="rx"></ul></section>
+</div>
+</div>
+<section class="pn"><h3>Todas las grabaciones</h3>
+<div class="rh"><span>Canal</span><span>Inicio</span><span>Fin</span><span>Duración</span><span>Tamaño</span><span>Estado</span><span></span><span></span></div>
+<div id="rlist"></div></section>
+</div>
 <div id="detail" hidden style="display:flex;flex-direction:column;gap:20px">
 <div class="row" style="flex-wrap:wrap;gap:16px">
 <h1 id="title"></h1>
@@ -144,6 +194,9 @@ pre{background:var(--sf2);padding:12px;border-radius:8px;overflow:auto;margin:8p
 <h3>Preview</h3>
 <div class="vid"><span class="tag" id="vtag">PREVIEW</span><video id="vid" muted autoplay playsinline></video><div class="vmsg" id="vmsg"></div></div>
 <div class="ind" id="ind"></div>
+<div class="rec"><span class="dot" id="rec-dot"></span><b id="rec-txt">Sin grabar</b><span class="mono mu" id="rec-info"></span><span class="sp"></span>
+<label class="row" style="gap:6px"><span class="mu">Automática</span><span class="tg"><input type="checkbox" role="switch" id="rec-auto" aria-label="Grabar automáticamente cuando haya programa"><i></i></span></label>
+<button type="button" id="rec-btn">Grabar</button></div>
 <h3 style="margin:16px 0 0">Audio</h3>
 <div id="aud"></div>
 </section>
@@ -180,7 +233,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const nf = (x, d = 1) => Number(x).toLocaleString('es-ES', {minimumFractionDigits: d, maximumFractionDigits: d});
 const bytes = b => b >= 1e9 ? nf(b / 1e9, 2) + ' GB' : b >= 1e6 ? nf(b / 1e6, 1) + ' MB' : nf(b / 1e3, 0) + ' KB';
 const dur = s => { s = Math.max(0, Math.floor(s)); const p = n => String(n).padStart(2, '0'); return `${p(Math.floor(s / 3600))}:${p(Math.floor(s % 3600 / 60))}:${p(s % 60)}`; };
-const UI_VERSION = '0.1.4';
+const UI_VERSION = '0.2.0';
 const LAB = {main: 'Main', backup: 'Backup'};
 const host = () => { let v = ''; try { v = localStorage.getItem('vn_host') || ''; } catch (_) {} return v || (S && S.public.host) || location.hostname; };
 let S = null, sel = null, connKey = null;
@@ -243,11 +296,14 @@ function render() {
     const a = c.program && c.program.active, r = a ? c.inputs[a] : null;
     const col = !r ? 'r' : ({ok: 'g', warn: 'a', bad: 'r'}[r.health]);
     const sub = !r ? 'Sin señal' : `${a === 'main' ? 'Main' : 'Backup activo'} · ${nf(r.mbps)} Mbps`;
-    return `<button class="ch ${c.name === sel ? 'on' : ''}" data-ch="${esc(c.name)}"><span class="row"><span class="dot ${col}"></span><b>${esc(c.name)}</b></span><span class="mu mono">${sub}</span></button>`;
+    return `<button class="ch ${c.name === sel && view !== 'rec' ? 'on' : ''}" data-ch="${esc(c.name)}"><span class="row"><span class="dot ${col}"></span><b>${esc(c.name)}</b></span><span class="mu mono">${sub}</span></button>`;
   }).join('');
 
-  $('#empty').hidden = chs.length > 0;
-  $('#detail').hidden = !sel;
+  $('#empty').hidden = chs.length > 0 || view === 'rec';
+  $('#detail').hidden = !sel || view === 'rec';
+  $('#recview').hidden = view !== 'rec';
+  $('#nav-rec').classList.toggle('on', view === 'rec');
+  if (view === 'rec') { startPreview(null); fillRecChannels(); return; }
   if (!sel) { startPreview(null); return; }
 
   const c = chs.find(x => x.name === sel), ins = c.inputs;
@@ -267,6 +323,7 @@ function render() {
   $('#vtag').textContent = pr.online ? 'PREVIEW · PROGRAMA' : 'PREVIEW';
   startPreview(pr.online ? pr.path : null);
   renderOutputs(c);
+  renderRecStrip(c);
 
   const v = act && act.video, a = act && act.audio, s = act && act.srt;
   const row = (k, x) => `<dt>${k}</dt><dd>${x}</dd>`;
@@ -315,7 +372,7 @@ async function startPreview(path) {
 
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-ch]');
-  if (b) { sel = b.dataset.ch; render(); return; }
+  if (b) { sel = b.dataset.ch; view = 'channel'; if (location.hash) history.replaceState(null, '', location.pathname); render(); return; }
   const c = e.target.closest('[data-copy]');
   if (c) {
     const t = c.dataset.copy;
@@ -464,6 +521,135 @@ $('#odform').addEventListener('submit', async e => {
   if (!r.ok) { $('#od-err').textContent = j.detail || 'Error al guardar'; return; }
   $('#odlg').close(); outKey = null; poll();
 });
+let view = location.hash === '#/recordings' ? 'rec' : 'channel';
+let R = null, rsel = null, rkey = '', rin = 0, rout = 0, tlD0 = 0, seekTo = null, chKey = '';
+const hms = s => { s = Math.max(0, Math.round(s)); const p = n => String(n).padStart(2, '0'); return `${p(Math.floor(s / 3600))}:${p(Math.floor(s % 3600 / 60))}:${p(s % 60)}`; };
+const unhms = t => { const m = String(t).trim().split(':').map(Number); return (m.some(isNaN) || m.length > 3 || !String(t).trim()) ? NaN : m.reduce((a, x) => a * 60 + x, 0); };
+const fdt = ts => new Date(ts * 1000).toLocaleString('es-ES', {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'});
+const ftm = ts => new Date(ts * 1000).toLocaleTimeString('es-ES', {hour: '2-digit', minute: '2-digit'});
+const curSess = () => R && R.sessions.find(x => x.id === rsel);
+const dayRange = () => { const v = $('#rf-day').value; if (!v) return null; const [y, m, d] = v.split('-').map(Number), a = new Date(y, m - 1, d).getTime() / 1000; return [a, a + 86400]; };
+const visible = () => { const r = dayRange(); return R.sessions.filter(x => !r || (x.start < r[1] && x.start + x.duration > r[0])); };
+
+function renderRecStrip(c) {
+  const r = c.recording || {}, st = r.state || 'off', cur = r.current;
+  $('#rec-dot').className = 'dot ' + (st === 'recording' ? 'r' : st === 'waiting' ? 'a' : '');
+  $('#rec-txt').textContent = st === 'recording' ? 'Grabando' : st === 'waiting' ? 'Esperando programa…' : (r.auto ? 'Automática · sin programa' : 'Sin grabar');
+  $('#rec-info').textContent = st === 'recording' ? dur(Date.now() / 1000 - (cur ? cur.start : r.since)) + (cur ? ' · ' + bytes(cur.size) : '') : '';
+  $('#rec-auto').checked = !!r.auto;
+  $('#rec-btn').textContent = st !== 'off' ? 'Detener' : 'Grabar';
+  $('#rec-btn').dataset.state = st;
+}
+function fillRecChannels() {
+  const key = S.channels.map(c => c.name).join(',');
+  if (key === chKey) return; chKey = key;
+  const v = $('#rf-ch').value;
+  $('#rf-ch').innerHTML = '<option value="">Todos los canales</option>' + S.channels.map(c => `<option value="${esc(c.name)}">${esc(c.name)}</option>`).join('');
+  $('#rf-ch').value = v; loadRec();
+}
+async function loadRec() {
+  try { R = await (await fetch('/api/recordings' + ($('#rf-ch').value ? '?channel=' + encodeURIComponent($('#rf-ch').value) : ''))).json(); } catch (_) { return; }
+  const key = JSON.stringify([R.sessions, R.exports, R.disk.free, $('#rf-day').value]);
+  if (key !== rkey) { rkey = key; drawRec(); }
+}
+function drawRec() {
+  const vis = visible(), d = R.disk;
+  if (!curSess() && vis.length) selectRec((vis.find(x => !x.live) || vis[0]).id);
+  $('#rd-txt').textContent = `${bytes(d.recordings)} · libre ${bytes(d.free)}`;
+  $('#rd-bar').style.width = Math.min(100, d.recordings / d.total * 100) + '%';
+  $('#rd-ret').textContent = d.retention_days ? `Retención ${d.retention_days} días · archivos de ${d.segment_seconds >= 120 ? Math.round(d.segment_seconds / 60) + ' min' : d.segment_seconds + ' s'}` : 'Sin borrado automático';
+  $('#rlist').innerHTML = vis.map(x => `<div class="rr ${x.id === rsel ? 'sel' : ''}"><b>${esc(x.channel)}</b><span>${fdt(x.start)}</span><span class="mu">${x.live ? '—' : ftm(x.start + x.duration)}</span><span class="mono">${hms(x.duration)}</span><span class="mono">${bytes(x.size)}</span><span>${x.live ? '<span class="dot r"></span> Grabando' : '<span class="mu">fMP4</span>'}</span><button type="button" data-rplay="${x.id}">Reproducir</button><button type="button" data-rdl="${x.id}">Descargar</button></div>`).join('') || '<p class="mu">No hay grabaciones con estos filtros.</p>';
+  $('#rx').innerHTML = R.exports.map(e => `<li class="row" style="flex-wrap:wrap"><span>${esc(e.channel)} · ${ftm(e.t0 + e.a)}–${ftm(e.t0 + e.b)} <span class="mu">· ${e.mode === 'fast' ? 'Rápido' : 'Preciso'}</span></span><span class="sp"></span>${e.state === 'done' ? `<a class="btnlink" href="/api/exports/${e.id}/download">Descargar</a>` : e.state === 'error' ? `<span style="color:var(--er)">${esc(e.error || 'Error')}</span>` : `<span class="mu">${Math.round(e.progress * 100)} %</span>`}<button type="button" data-rxdel="${e.id}" aria-label="Quitar exportación">Quitar</button></li>`).join('') || '<li class="mu">Aún no hay exportaciones.</li>';
+  drawDetails(); drawTl();
+}
+function drawDetails() {
+  const x = curSess();
+  $('#rv-title').textContent = x ? `${x.channel} · ${fdt(x.start)} – ${x.live ? 'en curso' : ftm(x.start + x.duration)}` : 'Selecciona una grabación';
+  $('#rv-det').innerHTML = x ? [['Canal', esc(x.channel)], ['Inicio', fdt(x.start)], ['Duración', hms(x.duration)], ['Tamaño', bytes(x.size)], ['Archivos', x.segments], ['Formato', 'fMP4 → MP4']].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('') : '<dt>—</dt><dd></dd>';
+  $('#rv-del').disabled = !x || x.live;
+  trimInfo();
+}
+function trimInfo() {
+  const x = curSess(); $('#rv-in').value = hms(rin); $('#rv-out').value = hms(rout);
+  $('#rv-dur').textContent = hms(Math.max(0, rout - rin));
+  $('#rv-est').textContent = x && x.playable ? '· ~' + bytes(x.size * Math.max(0, rout - rin) / Math.max(1, x.duration)) : '';
+}
+function drawTl() {
+  const x = curSess(), r = dayRange(), t = new Date((x ? x.start : Date.now() / 1000) * 1000);
+  tlD0 = r ? r[0] : new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime() / 1000;
+  const X = v => Math.max(0, Math.min(880, (v - tlD0) / 86400 * 880));
+  let h = '<rect x="0" y="14" width="880" height="30" fill="#232a33"/>';
+  R.sessions.filter(y => y.start < tlD0 + 86400 && y.start + y.duration > tlD0).forEach(y => {
+    const a = X(y.start), b = X(y.start + y.duration);
+    h += `<rect x="${a}" y="14" width="${Math.max(2, b - a)}" height="30" fill="${y.live ? '#fca5a5' : '#2dd4bf'}" opacity="${y.id === rsel ? 1 : .5}"/>`;
+  });
+  if (x && rout > rin) { const a = X(x.start + rin), b = X(x.start + rout); h += `<rect x="${a}" y="10" width="${Math.max(2, b - a)}" height="38" fill="#fbbf24" opacity=".4" stroke="#fbbf24" stroke-width="2"/>`; }
+  for (let i = 0; i <= 24; i += 3) h += `<text x="${Math.min(i / 24 * 880, 862)}" y="64" fill="#a3adb8" font-size="11">${String(i).padStart(2, '0')}</text>`;
+  h += '<line id="ph" x1="-5" x2="-5" y1="8" y2="50" stroke="#e8ebef" stroke-width="2"/>';
+  $('#tl').innerHTML = h;
+}
+async function loadPlay(id, tries = 0) {
+  if (tries === 0) { $('#rv').removeAttribute('src'); $('#rv-msg').textContent = 'Preparando la grabación…'; }
+  let j; try { j = await (await fetch(`/api/recordings/${id}/play`)).json(); } catch (_) { return; }
+  if (rsel !== id) return;
+  if (j.state === 'ready') { $('#rv').src = j.url; $('#rv-msg').textContent = ''; $('#rv-msg').style.pointerEvents = 'none'; if (j.live) $('#rv-exmsg').textContent = 'La grabación sigue en curso: solo se puede reproducir y recortar lo ya guardado.'; }
+  else if (j.state === 'empty') $('#rv-msg').textContent = 'Aún no hay datos guardados. Espera unos segundos.';
+  else if (j.state === 'error' || tries > 240) $('#rv-msg').textContent = 'No se pudo preparar la grabación.';
+  else setTimeout(() => loadPlay(id, tries + 1), 1000);
+}
+function selectRec(id) {
+  rsel = id; const x = curSess(); rin = 0; rout = x ? x.playable || x.duration : 0; $('#rv-exmsg').textContent = '';
+  if (R) { rkey = ''; drawRec(); }
+  loadPlay(id);
+}
+function tlTime(e) { const b = $('#tl').getBoundingClientRect(); return tlD0 + (e.clientX - b.left) / b.width * 86400; }
+let tlDown = null;
+$('#tl').addEventListener('pointerdown', e => { tlDown = {x: e.clientX, t: tlTime(e)}; $('#tl').setPointerCapture(e.pointerId); });
+$('#tl').addEventListener('pointerup', e => {
+  if (!tlDown || !R) return; const t1 = tlTime(e), t0 = tlDown.t, moved = Math.abs(e.clientX - tlDown.x) > 5; tlDown = null;
+  const hit = R.sessions.find(y => t0 >= y.start && t0 <= y.start + y.duration); if (!hit) return;
+  if (hit.id !== rsel) { selectRec(hit.id); if (!moved) { seekTo = t0 - hit.start; return; } }
+  const lim = hit.playable || hit.duration;
+  if (moved) { rin = Math.max(0, Math.min(t0, t1) - hit.start); rout = Math.min(lim, Math.max(t0, t1) - hit.start); trimInfo(); drawTl(); }
+  else $('#rv').currentTime = Math.min(lim, t0 - hit.start);
+});
+$('#rv').addEventListener('loadedmetadata', () => { if (seekTo !== null) { $('#rv').currentTime = seekTo; seekTo = null; } });
+$('#rv').addEventListener('timeupdate', () => { const x = curSess(), ph = $('#ph'); if (x && ph) { const px = (x.start + $('#rv').currentTime - tlD0) / 86400 * 880; ph.setAttribute('x1', px); ph.setAttribute('x2', px); } });
+async function waitUrl(id) { for (let i = 0; i < 240; i++) { const j = await (await fetch(`/api/recordings/${id}/play`)).json(); if (j.state === 'ready') return j.url; if (j.state === 'error' || j.state === 'empty') return null; await new Promise(r => setTimeout(r, 1000)); } return null; }
+document.addEventListener('click', async e => {
+  const t = e.target;
+  if (t.closest('#nav-rec')) { location.hash = '#/recordings'; return; }
+  if (t.closest('#rec-btn')) {
+    const stop = t.closest('#rec-btn').dataset.state !== 'off';
+    await fetch(`/api/channels/${encodeURIComponent(sel)}/record`, {method: 'POST', headers: JH, body: JSON.stringify(stop ? {on: false, auto: false} : {on: true})}); poll(); return;
+  }
+  const pl = t.closest('[data-rplay]'); if (pl) { selectRec(+pl.dataset.rplay); return; }
+  const dl = t.closest('[data-rdl],#rv-dl');
+  if (dl) { const id = dl.dataset.rdl ? +dl.dataset.rdl : rsel; if (!id) return; const u = await waitUrl(id); if (u) location.href = u + '?download=1'; else alert('No hay datos guardados que descargar todavía.'); return; }
+  const xd = t.closest('[data-rxdel]'); if (xd) { await fetch('/api/exports/' + xd.dataset.rxdel, {method: 'DELETE'}); loadRec(); return; }
+  if (t.closest('#rv-del')) { const x = curSess(); if (x && confirm(`¿Eliminar esta grabación de ${x.channel} (${bytes(x.size)})?`)) { await fetch('/api/recordings/' + x.id, {method: 'DELETE'}); rsel = null; $('#rv').removeAttribute('src'); loadRec(); } return; }
+  if (t.closest('#rv-mark-in')) { rin = Math.min($('#rv').currentTime, Math.max(0, rout - 1)); trimInfo(); drawTl(); return; }
+  if (t.closest('#rv-mark-out')) { rout = Math.max($('#rv').currentTime, rin + 1); trimInfo(); drawTl(); return; }
+  if (t.closest('#rv-export')) {
+    const x = curSess(); if (!x) return; const mode = (document.querySelector('input[name=cut]:checked') || {}).value || 'fast';
+    const r = await fetch(`/api/recordings/${x.id}/exports`, {method: 'POST', headers: JH, body: JSON.stringify({start: rin, end: rout, mode})});
+    const j = await r.json().catch(() => ({})); $('#rv-exmsg').textContent = r.ok ? 'Exportando… aparecerá en «Exportaciones».' : (j.detail || 'No se pudo crear el fragmento.'); loadRec();
+  }
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'rf-ch' || t.id === 'rf-day') { rsel = null; rkey = ''; loadRec(); }
+  else if (t.id === 'rv-in' || t.id === 'rv-out') {
+    const x = curSess(), v = unhms(t.value), lim = x ? (x.playable || x.duration) : 0;
+    if (!isNaN(v)) { if (t.id === 'rv-in') rin = Math.max(0, Math.min(v, rout - 1)); else rout = Math.min(lim, Math.max(v, rin + 1)); }
+    trimInfo(); drawTl();
+  } else if (t.id === 'rec-auto') {
+    fetch(`/api/channels/${encodeURIComponent(sel)}/record`, {method: 'POST', headers: JH, body: JSON.stringify({auto: t.checked})}).then(poll);
+  }
+});
+window.addEventListener('hashchange', () => { view = location.hash === '#/recordings' ? 'rec' : 'channel'; if (view === 'rec') { chKey = ''; loadRec(); } if (S) render(); });
+setInterval(() => { if (view === 'rec') loadRec(); }, 5000);
+if (view === 'rec') setTimeout(loadRec, 300);
 poll(); setInterval(poll, 2000);
 </script>
 </body>

@@ -37,6 +37,18 @@ los tiempos para que `program` nunca se desconecte; así las salidas, el preview
 - Limitación: main y backup deben tener los mismos parámetros de codec y resolución. La conmutación sin ningún
   congelado requeriría reencodar (modo A del documento de visión).
 
+## Grabación
+
+En cada canal, la franja bajo el preview graba `program`: botón **Grabar / Detener** y un interruptor **Automática** que graba
+siempre que haya programa. Se guarda sin reencodar en archivos fMP4 (de 30 min por defecto) dentro de `./recordings`.
+Como `program` no se corta al conmutar, una grabación continúa aunque falle main.
+
+La página **Grabaciones** (menú lateral) permite filtrar por canal y fecha, reproducir en el navegador antes de descargar,
+ver la línea de tiempo del día (pulsa para saltar, arrastra para elegir un fragmento), descargar la grabación completa y
+**recortar**: modo *Rápido* (sin reencodar; el corte se ajusta al keyframe, hasta 2 s) o *Preciso* (reencoda, al fotograma).
+Los fragmentos aparecen en «Exportaciones». Las grabaciones se borran a los 14 días (`RETENTION_DAYS`, 0 = nunca).
+La reproducción de una grabación en curso solo incluye lo ya guardado.
+
 ## Audio
 
 Un vúmetro por entrada, medido en el servidor con ffmpeg (funciona con AAC). El estado «Correcto», «Muy bajo» o
@@ -45,7 +57,7 @@ entrada pasa a «degradada» y se registra un evento.
 
 ## Qué falta
 
-Grabación y biblioteca de grabaciones, fps/GOP (ffprobe), usuarios y roles, HTTPS, alertas, conmutación con reencode,
+fps/GOP (ffprobe), usuarios y roles, HTTPS, alertas, conmutación con reencode,
 dashboard global y consumo por salida. Ver las fases del documento de visión.
 
 ## Seguridad

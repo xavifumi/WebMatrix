@@ -6,10 +6,11 @@ from datetime import datetime, timezone
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 import outputs
+import recordings
 from switcher import Program
 
 API = os.getenv("MEDIAMTX_API", "http://mediamtx:9997")
@@ -39,12 +40,14 @@ create table if not exists inputs(channel text, role text, key text, primary key
 create table if not exists outputs(id integer primary key autoincrement, channel text, name text, kind text,
   protocol text, url text, key text, enabled integer default 1);
 """)
-for col, ddl in (("mode", "text default 'auto'"), ("locked", "integer default 0")):
+for col, ddl in (("mode", "text default 'auto'"), ("locked", "integer default 0"),
+                 ("rec_on", "integer default 0"), ("rec_auto", "integer default 0")):
     try:
         db.execute(f"alter table channels add column {col} {ddl}")
     except sqlite3.OperationalError:
         pass
 
+recordings.init(db)
 rt, known, sess = {}, {}, {}   # métricas por path, canales vistos, sesión por canal
 view = {"ok": False, "error": "arrancando", "channels": [], "usage": {}}
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
@@ -309,12 +312,36 @@ def usage():
     return out
 
 
+def read_url(ch):
+    return f"{RTMP}/{ch}/program?user=verneta&pass={INTERNAL_KEY}"
+
+
+_last = {"scan": 0.0, "clean": 0.0}
+
+
+async def rec_tick():
+    flags = {n: (bool(o), bool(a)) for n, o, a in db.execute("select name, rec_on, rec_auto from channels")}
+    desired = {}
+    for c in view["channels"]:
+        on, auto = flags.get(c["name"], (False, False))
+        desired[c["name"]] = on or (auto and c["program"]["online"])
+    recordings.reconcile(desired, read_url)
+    now = time.time()
+    if now - _last["scan"] > 5:
+        _last["scan"] = now
+        await recordings.scan()
+    if now - _last["clean"] > 3600:
+        _last["clean"] = now
+        recordings.cleanup()
+
+
 async def loop():
     async with httpx.AsyncClient(timeout=3) as c:
         while True:
             try:
                 await sample(c)
-                outputs.reconcile(output_rows(), lambda ch: f"{RTMP}/{ch}/program?user=verneta&pass={INTERNAL_KEY}")
+                outputs.reconcile(output_rows(), read_url)
+                await rec_tick()
             except Exception as e:
                 view.update(ok=False, error=type(e).__name__)
             await asyncio.sleep(INTERVAL)
@@ -326,11 +353,12 @@ async def lifespan(_):
     yield
     task.cancel()
     outputs.stop_all()
+    recordings.stop_all()
     for p in programs.values():
         p.stop()
 
 
-VERSION = "0.1.4"
+VERSION = "0.2.0"
 app = FastAPI(lifespan=lifespan)
 
 
@@ -350,8 +378,15 @@ def state():
     for o in output_rows():
         st = outputs.status(o["id"]) if o["kind"] == "push" else {"state": "available" if o["enabled"] else "off"}
         outs.setdefault(o["channel"], []).append({**o, "status": st})
-    chans = [{**c, "outputs": outs.get(c["name"], [])} for c in view["channels"]]
-    return {**view, "version": VERSION, "channels": chans, "usage": usage(), "public": PORTS,
+    flags = {n: (bool(o), bool(a)) for n, o, a in db.execute("select name, rec_on, rec_auto from channels")}
+
+    def rec_view(name):
+        on, auto = flags.get(name, (False, False))
+        cur = next((s for s in recordings.sessions(name) if s["live"]), None) if recordings.status(name)["state"] != "off" else None
+        return {"on": on, "auto": auto, **recordings.status(name),
+                "current": {"start": cur["start"], "duration": cur["duration"], "size": cur["size"]} if cur else None}
+    chans = [{**c, "outputs": outs.get(c["name"], []), "recording": rec_view(c["name"])} for c in view["channels"]]
+    return {**view, "version": VERSION, "disk": recordings.disk(), "channels": chans, "usage": usage(), "public": PORTS,
             "events": [{"ts": a, "channel": b, "type": c, "message": d} for a, b, c, d in ev]}
 
 
@@ -508,6 +543,90 @@ def delete_output(oid: int):
     db.commit()
     if cur:
         event(cur["channel"], "output", f"Salida «{cur['name']}» eliminada")
+    return {"ok": True}
+
+
+@app.post("/api/channels/{name}/record")
+async def set_record(name: str, req: Request):
+    b = await req.json()
+    cur = db.execute("select rec_on, rec_auto from channels where name=?", (name,)).fetchone()
+    if not cur:
+        raise HTTPException(404, "Canal no encontrado")
+    on = bool(b["on"]) if "on" in b else bool(cur[0])
+    auto = bool(b["auto"]) if "auto" in b else bool(cur[1])
+    db.execute("update channels set rec_on=?, rec_auto=? where name=?", (int(on), int(auto), name))
+    db.commit()
+    if on != bool(cur[0]):
+        event(name, "record", "Grabación iniciada" if on else "Grabación detenida")
+    if auto != bool(cur[1]):
+        event(name, "record", "Grabación automática " + ("activada" if auto else "desactivada"))
+    await rec_tick()          # aplica el cambio ya, sin esperar al siguiente ciclo
+    return {"ok": True}
+
+
+@app.get("/api/recordings")
+def list_recordings(channel: str = ""):
+    ss = [{**{k: s[k] for k in ("id", "channel", "start", "duration", "playable", "size", "live")}, "segments": len(s["segments"])}
+          for s in recordings.sessions(channel or None)[:300]]
+    return {"sessions": ss, "exports": recordings.list_exports(), "disk": recordings.disk()}
+
+
+@app.get("/api/recordings/{sid}/play")
+async def play_recording(sid: int):   # async: el remux se lanza como tarea en segundo plano
+    s = recordings.get_session(sid)
+    if not s:
+        raise HTTPException(404, "Grabación no encontrada")
+    st, name = recordings.prepare(s)
+    return {"state": st, "url": f"/api/media/play/{name}" if st == "ready" else None, "duration": s["playable"], "live": s["live"]}
+
+
+@app.get("/api/media/play/{name}")
+def media_play(name: str, download: int = 0):
+    path = os.path.join(recordings.CACHE_DIR, name)
+    if not re.fullmatch(r"[0-9]+-[0-9]+-[0-9]+\.mp4", name) or not os.path.exists(path):
+        raise HTTPException(404, "Archivo no disponible")
+    return FileResponse(path, media_type="video/mp4", filename=("grabacion-" + name) if download else None)
+
+
+@app.post("/api/recordings/{sid}/exports")
+async def create_export(sid: int, req: Request):
+    s = recordings.get_session(sid)
+    if not s or not s["files"]:
+        raise HTTPException(404, "Grabación no disponible")
+    b = await req.json()
+    try:
+        a, e = float(b.get("start")), float(b.get("end"))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Tiempos no válidos")
+    mode = b.get("mode", "fast")
+    if mode not in ("fast", "precise") or not (0 <= a < e <= s["playable"] + 0.5) or e - a > 4 * 3600:
+        raise HTTPException(400, "Rango de recorte no válido")
+    return {"id": recordings.start_export(s, a, min(e, s["playable"]), mode)}
+
+
+@app.get("/api/exports/{eid}/download")
+def download_export(eid: str):
+    r = db.execute("select file from exports where id=? and state='done'", (eid,)).fetchone()
+    path = os.path.join(recordings.EXPORT_DIR, r[0]) if r else ""
+    if not r or not os.path.exists(path):
+        raise HTTPException(404, "Exportación no disponible")
+    return FileResponse(path, media_type="video/mp4", filename=r[0])
+
+
+@app.delete("/api/recordings/{sid}")
+def delete_recording(sid: int):
+    s = recordings.get_session(sid)
+    if not s:
+        raise HTTPException(404, "Grabación no encontrada")
+    if s["live"]:
+        raise HTTPException(409, "La grabación está en curso")
+    recordings.delete_session(s)
+    return {"ok": True}
+
+
+@app.delete("/api/exports/{eid}")
+def delete_export(eid: str):
+    recordings.delete_export(eid)
     return {"ok": True}
 
 

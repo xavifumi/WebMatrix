@@ -20,9 +20,12 @@ services:
     environment:
       MEDIAMTX_API: http://mediamtx:9997
       PUBLIC_HOST: ${PUBLIC_HOST:-}      # IP o nombre del servidor visible desde tu red (p. ej. 192.168.1.20)
+      RETENTION_DAYS: ${RETENTION_DAYS:-14}
+      RECORD_SEGMENT_SECONDS: ${RECORD_SEGMENT_SECONDS:-1800}
       INTERNAL_KEY: ${INTERNAL_KEY:-}   # opcional: clave interna fija; vacía = se genera en cada arranque
     volumes:
       - ./data:/data
+      - ./recordings:/recordings   # grabaciones: se conservan fuera del contenedor
     ports:
       - "8080:8080"        # panel de control
     depends_on:

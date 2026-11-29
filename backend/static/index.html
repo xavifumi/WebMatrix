@@ -85,6 +85,22 @@ dialog{--sf:#161a1f;--sf2:#1c2128;--bd:#272e37;--tx:#e8ebef;--mu:#a3adb8;--ac:#2
 dialog::backdrop{background:rgba(0,0,0,.6)}
 dialog label{display:block;margin-top:12px;color:var(--mu)}
 @media(max-width:900px){.oh{display:none}.or{grid-template-columns:1fr 1fr}}
+.kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.kp>div{background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:14px}
+.kp b{display:block;font-size:22px;margin-top:2px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:16px}
+.card{display:flex;flex-direction:column;gap:10px;width:100%;text-align:left;background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:16px;color:var(--tx);font:inherit;cursor:pointer}
+.card:hover,.card:focus-visible{border-color:var(--ac)}
+.card dl{grid-template-columns:auto 1fr;gap:4px 12px}
+.al{display:flex;gap:10px;align-items:baseline;padding:8px 12px;background:var(--sf2);border-radius:8px}
+#bell{position:relative}
+.ur{display:grid;grid-template-columns:1.2fr 1.3fr 1fr auto auto auto;gap:12px;align-items:center;padding:8px 12px;background:var(--sf2);border-radius:10px;margin-top:8px}
+.ur .in{margin:0}
+#ualog .ev{grid-template-columns:170px 1fr}
+#login{position:fixed;inset:0;background:var(--bg);color:var(--tx);display:flex;align-items:center;justify-content:center;z-index:100;padding:16px;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#login .lg{width:min(400px,100%);background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:28px}
+#login label{display:block;margin-top:12px;color:var(--mu)}
+@media(max-width:900px){.ur{grid-template-columns:1fr 1fr}}
 .nv{width:100%;justify-content:flex-start;background:transparent;border-color:transparent}
 .nv.on{background:var(--sf2);border-color:var(--ac)}
 .rec{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 12px;background:var(--sf2);border-radius:8px;margin-top:12px}
@@ -111,6 +127,7 @@ pre{background:var(--sf2);padding:12px;border-radius:8px;overflow:auto;margin:8p
 <span class="mu" id="srv">Conectando…</span>
 <span class="mu mono" id="ver"></span>
 <span class="sp"></span>
+<button type="button" id="bell" hidden aria-label="Ver alertas"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9a6 6 0 0112 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 004 0"/></svg><span id="bell-n"></span></button>
 <details class="pop">
 <summary class="btn">Consumo · <span id="u-sum">—</span> este mes</summary>
 <div class="pc">
@@ -125,22 +142,38 @@ pre{background:var(--sf2);padding:12px;border-radius:8px;overflow:auto;margin:8p
 <dl id="u-ch"></dl>
 </div>
 </details>
+<details class="pop" id="usermenu" hidden><summary class="btn" id="who"></summary><div class="pc" style="width:240px;padding:8px">
+<button type="button" id="pw-open" style="width:100%;justify-content:flex-start;background:transparent;border-color:transparent">Cambiar contraseña</button>
+<button type="button" id="logout" style="width:100%;justify-content:flex-start;background:transparent;border-color:transparent">Cerrar sesión</button></div></details>
 </header>
-<aside class="sb"><h2>Canales</h2><div id="chlist"></div>
-<details class="pop" id="newch"><summary class="btn" style="width:100%;justify-content:center">Nuevo canal</summary>
+<aside class="sb"><button type="button" class="nv" id="nav-dash">Resumen</button>
+<h2 style="margin-top:8px">Canales</h2><div id="chlist"></div>
+<details class="pop" id="newch" data-min="admin"><summary class="btn" style="width:100%;justify-content:center">Nuevo canal</summary>
 <form class="pc" id="newform"><h3>Nuevo canal</h3>
 <label class="mu" for="chname">Nombre (minúsculas, números, - y _)</label>
 <input id="chname" class="in" required maxlength="40" pattern="[a-z0-9][a-z0-9_-]*" autocomplete="off" placeholder="evento">
 <div id="cherr" style="margin:8px 0;color:var(--er)" role="alert"></div>
 <button type="submit" class="pri">Crear canal</button></form></details>
 <h2 style="margin-top:16px">Gestión</h2>
-<button type="button" class="nv" id="nav-rec">Grabaciones</button></aside>
+<button type="button" class="nv" id="nav-rec">Grabaciones</button>
+<button type="button" class="nv" id="nav-users" data-min="admin">Usuarios</button></aside>
 <main>
 <section class="pn" id="empty" hidden>
 <h3>Aún no hay canales</h3>
 <p>Pulsa «Nuevo canal», copia los datos de entrada en tu encoder (OBS, vMix, hardware) y la señal aparecerá aquí. Cada entrada, main y backup, tiene su propia clave.</p>
 <p class="mu">Sin encoder: <span class="mono">./scripts/test-sources.sh localhost NOMBRE</span></p>
 </section>
+<div id="dashview" hidden style="display:flex;flex-direction:column;gap:20px">
+<div class="row" style="flex-wrap:wrap"><h1>Resumen</h1></div>
+<div class="kp" id="kp"></div>
+<section class="pn"><h3>Alertas</h3><div id="dal" style="display:flex;flex-direction:column;gap:8px"></div></section>
+<section><h3 style="margin:0 0 12px">Canales</h3><div class="cards" id="dcards"></div></section>
+</div>
+<div id="usersview" hidden style="display:flex;flex-direction:column;gap:20px">
+<div class="row" style="flex-wrap:wrap"><h1>Usuarios</h1><span class="sp"></span><button type="button" class="pri" id="us-new">Nuevo usuario</button></div>
+<section class="pn"><h3>Cuentas</h3><p class="mu" style="margin:0 0 8px">Administrador: todo. Operador: conmuta, graba, enciende y apaga salidas y recorta. Solo lectura: ve el panel sin claves.</p><div id="ulist"></div></section>
+<section class="pn"><h3>Registro de actividad</h3><ul id="ualog"></ul></section>
+</div>
 <div id="recview" hidden style="display:flex;flex-direction:column;gap:20px">
 <div class="row" style="flex-wrap:wrap;gap:16px;align-items:flex-end">
 <h1>Grabaciones</h1><span class="sp"></span>
@@ -164,11 +197,11 @@ pre{background:var(--sf2);padding:12px;border-radius:8px;overflow:auto;margin:8p
 <div class="seg" role="radiogroup" aria-label="Tipo de corte"><label><input type="radio" name="cut" value="fast" checked><span>Rápido</span></label><label><input type="radio" name="cut" value="precise"><span>Preciso</span></label></div>
 </div>
 <p class="mu" style="margin:8px 0 14px">Rápido ajusta el corte al keyframe más cercano (hasta 2 s) y no reencoda. Preciso corta al fotograma y tarda más.</p>
-<div class="row" style="gap:12px"><button type="button" class="pri" id="rv-export">Crear fragmento</button><span class="mu" id="rv-exmsg" role="status"></span></div>
+<div class="row" style="gap:12px"><button type="button" class="pri" id="rv-export" data-min="operator">Crear fragmento</button><span class="mu" id="rv-exmsg" role="status"></span></div>
 </section>
 <div style="display:flex;flex-direction:column;gap:20px;min-width:0">
 <section class="pn"><h3>Detalles</h3><dl id="rv-det"></dl>
-<div class="row" style="flex-wrap:wrap;margin-top:16px;gap:10px"><button type="button" class="pri" id="rv-dl">Descargar completa</button><button type="button" class="dg" id="rv-del">Eliminar</button></div></section>
+<div class="row" style="flex-wrap:wrap;margin-top:16px;gap:10px"><button type="button" class="pri" id="rv-dl">Descargar completa</button><button type="button" class="dg" id="rv-del" data-min="admin">Eliminar</button></div></section>
 <section class="pn"><h3>Exportaciones</h3><ul id="rx"></ul></section>
 </div>
 </div>
@@ -180,13 +213,13 @@ pre{background:var(--sf2);padding:12px;border-radius:8px;overflow:auto;margin:8p
 <div class="row" style="flex-wrap:wrap;gap:16px">
 <h1 id="title"></h1>
 <span class="badge" id="decision"></span>
-<details class="pop">
+<details class="pop" data-min="operator">
 <summary class="btn">Datos de entrada</summary>
 <div class="pc l" id="conn"></div>
 </details>
 <span class="sp"></span>
-<div class="seg" role="radiogroup" aria-label="Modo de conmutación"><label><input type="radio" name="swmode" value="auto"><span>Auto</span></label><label><input type="radio" name="swmode" value="main"><span>Forzar main</span></label><label><input type="radio" name="swmode" value="backup"><span>Forzar backup</span></label></div>
-<label class="row" style="gap:6px"><span class="mu">Lock</span><span class="tg"><input type="checkbox" role="switch" id="lock" aria-label="Bloquear la fuente actual"><i></i></span></label>
+<div class="seg" role="radiogroup" aria-label="Modo de conmutación" data-min="operator"><label><input type="radio" name="swmode" value="auto"><span>Auto</span></label><label><input type="radio" name="swmode" value="main"><span>Forzar main</span></label><label><input type="radio" name="swmode" value="backup"><span>Forzar backup</span></label></div>
+<label class="row" style="gap:6px" data-min="operator"><span class="mu">Lock</span><span class="tg"><input type="checkbox" role="switch" id="lock" aria-label="Bloquear la fuente actual"><i></i></span></label>
 </div>
 <div class="mu" id="note" hidden></div>
 <div class="cols">
@@ -195,8 +228,8 @@ pre{background:var(--sf2);padding:12px;border-radius:8px;overflow:auto;margin:8p
 <div class="vid"><span class="tag" id="vtag">PREVIEW</span><video id="vid" muted autoplay playsinline></video><div class="vmsg" id="vmsg"></div></div>
 <div class="ind" id="ind"></div>
 <div class="rec"><span class="dot" id="rec-dot"></span><b id="rec-txt">Sin grabar</b><span class="mono mu" id="rec-info"></span><span class="sp"></span>
-<label class="row" style="gap:6px"><span class="mu">Automática</span><span class="tg"><input type="checkbox" role="switch" id="rec-auto" aria-label="Grabar automáticamente cuando haya programa"><i></i></span></label>
-<button type="button" id="rec-btn">Grabar</button></div>
+<label class="row" style="gap:6px" data-min="operator"><span class="mu">Automática</span><span class="tg"><input type="checkbox" role="switch" id="rec-auto" aria-label="Grabar automáticamente cuando haya programa"><i></i></span></label>
+<button type="button" id="rec-btn" data-min="operator">Grabar</button></div>
 <h3 style="margin:16px 0 0">Audio</h3>
 <div id="aud"></div>
 </section>
@@ -209,7 +242,7 @@ pre{background:var(--sf2);padding:12px;border-radius:8px;overflow:auto;margin:8p
 </section>
 </div>
 <section class="pn" id="outs">
-<div class="row" style="margin-bottom:12px"><h3 style="margin:0">Salidas</h3><span class="mu" id="osum"></span><span class="sp"></span><button type="button" class="pri" id="oadd">Añadir salida</button></div>
+<div class="row" style="margin-bottom:12px"><h3 style="margin:0">Salidas</h3><span class="mu" id="osum"></span><span class="sp"></span><button type="button" class="pri" id="oadd" data-min="admin">Añadir salida</button></div>
 <div class="oh"><span>Salida</span><span>Destino</span><span>Estado</span><span>Bitrate</span><span>Enviado</span><span>Tiempo</span><span></span><span></span></div>
 <div id="olist"></div>
 </section>
@@ -217,6 +250,24 @@ pre{background:var(--sf2);padding:12px;border-radius:8px;overflow:auto;margin:8p
 </div>
 </main>
 </div>
+<div id="login" hidden><form class="lg" id="lgform">
+<h1 style="margin:0 0 4px">Control de señal</h1><p class="mu" id="lg-title" style="margin:0 0 8px;font-weight:600">Iniciar sesión</p>
+<label for="lg-user">Usuario</label><input id="lg-user" class="in" autocomplete="username" required>
+<label for="lg-pass">Contraseña</label><input id="lg-pass" class="in" type="password" autocomplete="current-password" required>
+<div id="lg-setup" hidden><label for="lg-pass2">Repite la contraseña (mínimo 8 caracteres)</label><input id="lg-pass2" class="in" type="password" autocomplete="new-password"></div>
+<div id="lg-err" style="margin:10px 0;color:var(--er)" role="alert"></div>
+<button type="submit" class="pri" id="lg-btn" style="width:100%;justify-content:center">Entrar</button></form></div>
+<dialog id="pwdlg"><form id="pwform" method="dialog"><h3>Cambiar contraseña</h3>
+<label for="pw-cur">Contraseña actual</label><input id="pw-cur" class="in" type="password" autocomplete="current-password" required>
+<label for="pw-new">Contraseña nueva (mínimo 8 caracteres)</label><input id="pw-new" class="in" type="password" autocomplete="new-password" required>
+<div id="pw-err" style="margin:10px 0;color:var(--er)" role="alert"></div>
+<div class="row" style="gap:10px"><button type="submit" class="pri">Guardar</button><button type="button" id="pw-cancel">Cancelar</button></div></form></dialog>
+<dialog id="usrdlg"><form id="usrform" method="dialog"><h3>Nuevo usuario</h3>
+<label for="us-name">Usuario</label><input id="us-name" class="in" required autocomplete="off">
+<label for="us-pass">Contraseña (mínimo 8 caracteres)</label><input id="us-pass" class="in" type="password" required autocomplete="new-password">
+<label for="us-role">Rol</label><select id="us-role" class="in"><option value="viewer">Solo lectura</option><option value="operator">Operador</option><option value="admin">Administrador</option></select>
+<div id="us-err" style="margin:10px 0;color:var(--er)" role="alert"></div>
+<div class="row" style="gap:10px"><button type="submit" class="pri">Crear</button><button type="button" id="us-cancel">Cancelar</button></div></form></dialog>
 <dialog id="odlg"><form id="odform" method="dialog">
 <h3 id="od-title">Nueva salida</h3>
 <label for="od-name">Nombre</label><input id="od-name" class="in" required maxlength="60" placeholder="YouTube Live">
@@ -229,11 +280,13 @@ pre{background:var(--sf2);padding:12px;border-radius:8px;overflow:auto;margin:8p
 </form></dialog>
 <script>
 const $ = s => document.querySelector(s);
+const _fetch = window.fetch.bind(window);
+window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 401 && ME) { ME = null; S = null; showLogin(false); } return r; };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nf = (x, d = 1) => Number(x).toLocaleString('es-ES', {minimumFractionDigits: d, maximumFractionDigits: d});
 const bytes = b => b >= 1e9 ? nf(b / 1e9, 2) + ' GB' : b >= 1e6 ? nf(b / 1e6, 1) + ' MB' : nf(b / 1e3, 0) + ' KB';
 const dur = s => { s = Math.max(0, Math.floor(s)); const p = n => String(n).padStart(2, '0'); return `${p(Math.floor(s / 3600))}:${p(Math.floor(s % 3600 / 60))}:${p(s % 60)}`; };
-const UI_VERSION = '0.2.0';
+const UI_VERSION = '0.3.1';
 const LAB = {main: 'Main', backup: 'Backup'};
 const host = () => { let v = ''; try { v = localStorage.getItem('vn_host') || ''; } catch (_) {} return v || (S && S.public.host) || location.hostname; };
 let S = null, sel = null, connKey = null;
@@ -241,7 +294,8 @@ let fmt = 'split'; try { fmt = localStorage.getItem('vn_fmt') || 'split'; } catc
 const pv = {key: null, pc: null, retryAt: 0};
 
 async function poll() {
-  try { S = await (await fetch('/api/state')).json(); render(); }
+  if (!ME) return;
+  try { const r = await fetch('/api/state'); if (!r.ok) return; S = await r.json(); ME = S.me || ME; render(); applyRole(); }
   catch (e) { $('#srv').innerHTML = '<span class="dot r"></span> Sin conexión con el backend'; }
 }
 
@@ -257,9 +311,9 @@ function connHtml(c) {
     const rows = fmt === 'split'
       ? [['RTMP · Servidor', rtmpSrv], ['RTMP · Clave de retransmisión', rtmpKey], ['SRT · Servidor', srtSrv], ['SRT · Stream ID', sid]]
       : [['RTMP · URL completa', `${rtmpSrv}/${rtmpKey}`], ['SRT · URL completa', `${srtSrv}?streamid=${sid}`]];
-    html += `<div class="row" style="margin-top:16px"><b>${LAB[role]}${role === 'backup' ? ' (opcional)' : ''}</b><span class="sp"></span><button type="button" data-rotate="${role}">Regenerar clave</button></div>` + rows.map(([l, v]) => cp(l, v)).join('');
+    html += `<div class="row" style="margin-top:16px"><b>${LAB[role]}${role === 'backup' ? ' (opcional)' : ''}</b><span class="sp"></span><button type="button" data-min="admin" data-rotate="${role}">Regenerar clave</button></div>` + rows.map(([l, v]) => cp(l, v)).join('');
   }
-  return html + '<div style="margin-top:18px"><button type="button" class="dg" data-del>Eliminar canal</button></div>';
+  return html + '<div style="margin-top:18px"><button type="button" class="dg" data-min="admin" data-del>Eliminar canal</button></div>';
 }
 
 function indHtml(i) {
@@ -283,6 +337,8 @@ function chart(ins) {
 }
 
 function render() {
+  const al = S.alerts || [];
+  $('#bell').hidden = !al.length; $('#bell-n').textContent = al.length; $('#bell').style.color = al.some(a => a.level === 'bad') ? 'var(--er)' : 'var(--wn)';
   $('#ver').textContent = 'v' + UI_VERSION + (S.version && S.version !== UI_VERSION ? ' · versión antigua en caché: recarga con Ctrl+F5' : '');
   $('#srv').innerHTML = S.ok ? '<span class="dot g"></span> MediaMTX conectado' : `<span class="dot r"></span> Sin conexión con MediaMTX${S.error ? ' · ' + esc(S.error) : ''}`;
   const chs = S.channels;
@@ -296,14 +352,20 @@ function render() {
     const a = c.program && c.program.active, r = a ? c.inputs[a] : null;
     const col = !r ? 'r' : ({ok: 'g', warn: 'a', bad: 'r'}[r.health]);
     const sub = !r ? 'Sin señal' : `${a === 'main' ? 'Main' : 'Backup activo'} · ${nf(r.mbps)} Mbps`;
-    return `<button class="ch ${c.name === sel && view !== 'rec' ? 'on' : ''}" data-ch="${esc(c.name)}"><span class="row"><span class="dot ${col}"></span><b>${esc(c.name)}</b></span><span class="mu mono">${sub}</span></button>`;
+    return `<button class="ch ${c.name === sel && view === 'channel' ? 'on' : ''}" data-ch="${esc(c.name)}"><span class="row"><span class="dot ${col}"></span><b>${esc(c.name)}</b></span><span class="mu mono">${sub}</span></button>`;
   }).join('');
 
-  $('#empty').hidden = chs.length > 0 || view === 'rec';
-  $('#detail').hidden = !sel || view === 'rec';
+  $('#empty').hidden = chs.length > 0 || view !== 'channel';
+  $('#detail').hidden = !sel || view !== 'channel';
   $('#recview').hidden = view !== 'rec';
+  $('#dashview').hidden = view !== 'dash';
+  $('#nav-dash').classList.toggle('on', view === 'dash');
+  $('#usersview').hidden = view !== 'users';
   $('#nav-rec').classList.toggle('on', view === 'rec');
+  $('#nav-users').classList.toggle('on', view === 'users');
+  if (view === 'dash') { startPreview(null); renderDash(); return; }
   if (view === 'rec') { startPreview(null); fillRecChannels(); return; }
+  if (view === 'users') { startPreview(null); if (Date.now() - lastUsers > 5000) loadUsers(); return; }
   if (!sel) { startPreview(null); return; }
 
   const c = chs.find(x => x.name === sel), ins = c.inputs;
@@ -364,7 +426,8 @@ async function startPreview(path) {
   try {
     await pc.setLocalDescription(await pc.createOffer());
     await new Promise(res => { if (pc.iceGatheringState === 'complete') return res(); pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && res(); setTimeout(res, 2000); });
-    const r = await fetch(`${location.protocol}//${location.hostname}:${S.public.webrtc}/${path}/whep`, {method: 'POST', headers: {'Content-Type': 'application/sdp'}, body: pc.localDescription.sdp});
+    const tk = (await (await fetch('/api/preview-token?path=' + encodeURIComponent(path))).json()).token;
+    const r = await fetch(`${location.protocol}//${location.hostname}:${S.public.webrtc}/${path}/whep`, {method: 'POST', headers: {'Content-Type': 'application/sdp', 'Authorization': 'Bearer ' + tk}, body: pc.localDescription.sdp});
     if (!r.ok) throw new Error('WHEP ' + r.status);
     await pc.setRemoteDescription({type: 'answer', sdp: await r.text()});
   } catch (err) { fail('Preview no disponible (' + err.message + ')'); }
@@ -448,8 +511,6 @@ function meterFrame(data) {
     txt.textContent = status; txt.className = 'vt mono ' + cls;
   }
 }
-const es = new EventSource('/api/meters');
-es.onmessage = e => { try { meterFrame(JSON.parse(e.data)); } catch (_) {} };
 let outKey = null, editing = null;
 const OST = {live: ['g', 'Conectada'], connecting: ['a', 'Conectando…'], retry: ['a', 'Reintentando'], available: ['g', 'Disponible'], off: ['', 'Apagada']};
 const maskUrl = o => o.url + (o.key ? '/••••' : '');
@@ -458,7 +519,7 @@ function outRow(o, ch) {
   const dest = o.kind === 'pull'
     ? `<button type="button" class="cp" data-copy="${esc(pullUrl(o, ch))}"><span class="v"><span class="mono">${esc(pullUrl(o, ch))}</span></span><span class="cc">Copiar</span></button>`
     : `<div class="url mono"><span>${esc(maskUrl(o))}</span></div>`;
-  return `<div class="or" data-oid="${o.id}"><div><b>${esc(o.name)}</b><span class="mu">${o.kind === 'push' ? 'Push' : 'Pull'} ${o.protocol.toUpperCase()}</span></div><div>${dest}</div><div data-f="st"></div><div data-f="br"></div><div data-f="sent"></div><div data-f="time"></div><label class="tg"><input type="checkbox" role="switch" data-otoggle="${o.id}" ${o.enabled ? 'checked' : ''} aria-label="Activar ${esc(o.name)}"><i></i></label><button type="button" data-oedit="${o.id}">Editar</button></div>`;
+  return `<div class="or" data-oid="${o.id}"><div><b>${esc(o.name)}</b><span class="mu">${o.kind === 'push' ? 'Push' : 'Pull'} ${o.protocol.toUpperCase()}</span></div><div>${dest}</div><div data-f="st"></div><div data-f="br"></div><div data-f="sent"></div><div data-f="time"></div><label class="tg" data-min="operator"><input type="checkbox" role="switch" data-otoggle="${o.id}" ${o.enabled ? 'checked' : ''} aria-label="Activar ${esc(o.name)}"><i></i></label><button type="button" data-min="admin" data-oedit="${o.id}">Editar</button></div>`;
 }
 function updOut(o) {
   const el = document.querySelector(`[data-oid="${o.id}"]`); if (!el) return;
@@ -521,7 +582,8 @@ $('#odform').addEventListener('submit', async e => {
   if (!r.ok) { $('#od-err').textContent = j.detail || 'Error al guardar'; return; }
   $('#odlg').close(); outKey = null; poll();
 });
-let view = location.hash === '#/recordings' ? 'rec' : 'channel';
+const viewFromHash = () => location.hash === '#/recordings' ? 'rec' : location.hash === '#/users' ? 'users' : 'dash';
+let view = viewFromHash();
 let R = null, rsel = null, rkey = '', rin = 0, rout = 0, tlD0 = 0, seekTo = null, chKey = '';
 const hms = s => { s = Math.max(0, Math.round(s)); const p = n => String(n).padStart(2, '0'); return `${p(Math.floor(s / 3600))}:${p(Math.floor(s % 3600 / 60))}:${p(s % 60)}`; };
 const unhms = t => { const m = String(t).trim().split(':').map(Number); return (m.some(isNaN) || m.length > 3 || !String(t).trim()) ? NaN : m.reduce((a, x) => a * 60 + x, 0); };
@@ -548,7 +610,7 @@ function fillRecChannels() {
   $('#rf-ch').value = v; loadRec();
 }
 async function loadRec() {
-  try { R = await (await fetch('/api/recordings' + ($('#rf-ch').value ? '?channel=' + encodeURIComponent($('#rf-ch').value) : ''))).json(); } catch (_) { return; }
+  try { const resp = await fetch('/api/recordings' + ($('#rf-ch').value ? '?channel=' + encodeURIComponent($('#rf-ch').value) : '')); if (!resp.ok) return; R = await resp.json(); } catch (_) { return; }
   const key = JSON.stringify([R.sessions, R.exports, R.disk.free, $('#rf-day').value]);
   if (key !== rkey) { rkey = key; drawRec(); }
 }
@@ -559,7 +621,7 @@ function drawRec() {
   $('#rd-bar').style.width = Math.min(100, d.recordings / d.total * 100) + '%';
   $('#rd-ret').textContent = d.retention_days ? `Retención ${d.retention_days} días · archivos de ${d.segment_seconds >= 120 ? Math.round(d.segment_seconds / 60) + ' min' : d.segment_seconds + ' s'}` : 'Sin borrado automático';
   $('#rlist').innerHTML = vis.map(x => `<div class="rr ${x.id === rsel ? 'sel' : ''}"><b>${esc(x.channel)}</b><span>${fdt(x.start)}</span><span class="mu">${x.live ? '—' : ftm(x.start + x.duration)}</span><span class="mono">${hms(x.duration)}</span><span class="mono">${bytes(x.size)}</span><span>${x.live ? '<span class="dot r"></span> Grabando' : '<span class="mu">fMP4</span>'}</span><button type="button" data-rplay="${x.id}">Reproducir</button><button type="button" data-rdl="${x.id}">Descargar</button></div>`).join('') || '<p class="mu">No hay grabaciones con estos filtros.</p>';
-  $('#rx').innerHTML = R.exports.map(e => `<li class="row" style="flex-wrap:wrap"><span>${esc(e.channel)} · ${ftm(e.t0 + e.a)}–${ftm(e.t0 + e.b)} <span class="mu">· ${e.mode === 'fast' ? 'Rápido' : 'Preciso'}</span></span><span class="sp"></span>${e.state === 'done' ? `<a class="btnlink" href="/api/exports/${e.id}/download">Descargar</a>` : e.state === 'error' ? `<span style="color:var(--er)">${esc(e.error || 'Error')}</span>` : `<span class="mu">${Math.round(e.progress * 100)} %</span>`}<button type="button" data-rxdel="${e.id}" aria-label="Quitar exportación">Quitar</button></li>`).join('') || '<li class="mu">Aún no hay exportaciones.</li>';
+  $('#rx').innerHTML = R.exports.map(e => `<li class="row" style="flex-wrap:wrap"><span>${esc(e.channel)} · ${ftm(e.t0 + e.a)}–${ftm(e.t0 + e.b)} <span class="mu">· ${e.mode === 'fast' ? 'Rápido' : 'Preciso'}</span></span><span class="sp"></span>${e.state === 'done' ? `<a class="btnlink" href="/api/exports/${e.id}/download">Descargar</a>` : e.state === 'error' ? `<span style="color:var(--er)">${esc(e.error || 'Error')}</span>` : `<span class="mu">${Math.round(e.progress * 100)} %</span>`}<button type="button" data-min="operator" data-rxdel="${e.id}" aria-label="Quitar exportación">Quitar</button></li>`).join('') || '<li class="mu">Aún no hay exportaciones.</li>';
   drawDetails(); drawTl();
 }
 function drawDetails() {
@@ -619,6 +681,8 @@ async function waitUrl(id) { for (let i = 0; i < 240; i++) { const j = await (aw
 document.addEventListener('click', async e => {
   const t = e.target;
   if (t.closest('#nav-rec')) { location.hash = '#/recordings'; return; }
+  if (t.closest('#nav-users')) { location.hash = '#/users'; return; }
+  if (t.closest('#nav-dash') || t.closest('#bell')) { view = 'dash'; if (location.hash) history.replaceState(null, '', location.pathname); render(); return; }
   if (t.closest('#rec-btn')) {
     const stop = t.closest('#rec-btn').dataset.state !== 'off';
     await fetch(`/api/channels/${encodeURIComponent(sel)}/record`, {method: 'POST', headers: JH, body: JSON.stringify(stop ? {on: false, auto: false} : {on: true})}); poll(); return;
@@ -647,10 +711,89 @@ document.addEventListener('change', e => {
     fetch(`/api/channels/${encodeURIComponent(sel)}/record`, {method: 'POST', headers: JH, body: JSON.stringify({auto: t.checked})}).then(poll);
   }
 });
-window.addEventListener('hashchange', () => { view = location.hash === '#/recordings' ? 'rec' : 'channel'; if (view === 'rec') { chKey = ''; loadRec(); } if (S) render(); });
-setInterval(() => { if (view === 'rec') loadRec(); }, 5000);
-if (view === 'rec') setTimeout(loadRec, 300);
-poll(); setInterval(poll, 2000);
+window.addEventListener('hashchange', () => { view = viewFromHash(); if (view === 'rec') { chKey = ''; loadRec(); } if (view === 'users') lastUsers = 0; if (S) render(); });
+setInterval(() => { if (view === 'rec' && ME) loadRec(); }, 5000);
+
+// ---------- sesión, roles y usuarios ----------
+let ME = null, es = null, lastUsers = 0;
+const RANK = {viewer: 1, operator: 2, admin: 3}, ROLE = {viewer: 'Solo lectura', operator: 'Operador', admin: 'Administrador'};
+function applyRole() { const r = RANK[(ME || {}).role] || 0; document.querySelectorAll('[data-min]').forEach(el => { el.hidden = r < RANK[el.dataset.min]; }); }
+function startMeters() { if (es) es.close(); es = new EventSource('/api/meters'); es.onmessage = e => { try { meterFrame(JSON.parse(e.data)); } catch (_) {} }; }
+function showLogin(setup) {
+  $('#login').hidden = false; $('#login').dataset.setup = setup ? '1' : ''; $('#lg-setup').hidden = !setup;
+  $('#lg-title').textContent = setup ? 'Crea el usuario administrador' : 'Iniciar sesión'; $('#lg-btn').textContent = setup ? 'Crear y entrar' : 'Entrar';
+  $('#lg-err').textContent = ''; $('#usermenu').hidden = true; startPreview(null); if (es) { es.close(); es = null; } $('#lg-user').focus();
+}
+function enter() { $('#login').hidden = true; $('#usermenu').hidden = false; $('#who').textContent = `${ME.username} · ${ROLE[ME.role]}`; applyRole(); startMeters(); poll(); }
+async function boot() {
+  const r = await fetch('/api/session'), j = await r.json().catch(() => ({}));
+  if (r.ok) { ME = j.user; enter(); } else showLogin(!!j.setup_needed);
+}
+$('#lgform').addEventListener('submit', async e => {
+  e.preventDefault(); const setup = $('#login').dataset.setup === '1';
+  if (setup && $('#lg-pass').value !== $('#lg-pass2').value) { $('#lg-err').textContent = 'Las contraseñas no coinciden'; return; }
+  const r = await _fetch(setup ? '/api/setup' : '/api/login', {method: 'POST', headers: JH, body: JSON.stringify({username: $('#lg-user').value, password: $('#lg-pass').value})});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { $('#lg-err').textContent = j.detail || 'No se pudo entrar'; return; }
+  $('#lg-pass').value = ''; $('#lg-pass2').value = ''; ME = j.user; enter();
+});
+$('#logout').addEventListener('click', async () => { await fetch('/api/logout', {method: 'POST'}); ME = null; S = null; showLogin(false); });
+$('#pw-open').addEventListener('click', () => { $('#pw-err').textContent = ''; $('#usermenu').open = false; $('#pwdlg').showModal(); });
+$('#pw-cancel').addEventListener('click', () => $('#pwdlg').close());
+$('#pwform').addEventListener('submit', async e => {
+  e.preventDefault();
+  const r = await fetch('/api/me/password', {method: 'POST', headers: JH, body: JSON.stringify({current: $('#pw-cur').value, new: $('#pw-new').value})}), j = await r.json().catch(() => ({}));
+  if (!r.ok) { $('#pw-err').textContent = j.detail || 'No se pudo cambiar'; return; }
+  $('#pw-cur').value = ''; $('#pw-new').value = ''; $('#pwdlg').close();
+});
+async function loadUsers() {
+  lastUsers = Date.now();
+  const r = await fetch('/api/users'); if (!r.ok) { $('#ulist').innerHTML = '<p class="mu">No tienes permiso para ver los usuarios.</p>'; return; }
+  const j = await r.json();
+  $('#ulist').innerHTML = j.users.map(u => `<div class="ur"><b>${esc(u.username)}${u.id === ME.id ? ' <span class="mu">(tú)</span>' : ''}</b><select class="in" data-urole="${u.id}" aria-label="Rol de ${esc(u.username)}">${['admin', 'operator', 'viewer'].map(x => `<option value="${x}" ${u.role === x ? 'selected' : ''}>${ROLE[x]}</option>`).join('')}</select><span>${u.disabled ? '<span class="dot r"></span> Deshabilitado' : '<span class="dot g"></span> Activo'}</span><button type="button" data-udis="${u.id}" data-val="${u.disabled ? 0 : 1}">${u.disabled ? 'Habilitar' : 'Deshabilitar'}</button><button type="button" data-upw="${u.id}">Nueva contraseña</button><button type="button" class="dg" data-udel="${u.id}">Eliminar</button></div>`).join('');
+  $('#ualog').innerHTML = j.audit.map(a => `<li class="ev"><span class="mono mu">${new Date(a.ts).toLocaleString('es-ES', {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit'})}</span><span><b>${esc(a.user)}</b> · ${esc(a.action)}</span></li>`).join('');
+}
+async function userCall(url, method, body) {
+  const r = await fetch(url, {method, headers: JH, body: body ? JSON.stringify(body) : undefined});
+  if (!r.ok) { const j = await r.json().catch(() => ({})); alert(j.detail || 'No se pudo completar la acción'); }
+  loadUsers(); return r.ok;
+}
+$('#us-new').addEventListener('click', () => { $('#us-err').textContent = ''; $('#usrdlg').showModal(); });
+$('#us-cancel').addEventListener('click', () => $('#usrdlg').close());
+$('#usrform').addEventListener('submit', async e => {
+  e.preventDefault();
+  const r = await fetch('/api/users', {method: 'POST', headers: JH, body: JSON.stringify({username: $('#us-name').value, password: $('#us-pass').value, role: $('#us-role').value})}), j = await r.json().catch(() => ({}));
+  if (!r.ok) { $('#us-err').textContent = j.detail || 'No se pudo crear'; return; }
+  $('#us-name').value = ''; $('#us-pass').value = ''; $('#usrdlg').close(); loadUsers();
+});
+document.addEventListener('change', e => { const t = e.target; if (t.dataset && t.dataset.urole) userCall('/api/users/' + t.dataset.urole, 'PATCH', {role: t.value}); });
+document.addEventListener('click', e => {
+  const d = e.target.closest('[data-udis]'), p = e.target.closest('[data-upw]'), x = e.target.closest('[data-udel]');
+  if (d) userCall('/api/users/' + d.dataset.udis, 'PATCH', {disabled: d.dataset.val === '1'});
+  if (p) { const pw = prompt('Nueva contraseña (mínimo 8 caracteres). Se cerrarán las sesiones de ese usuario.'); if (pw) userCall('/api/users/' + p.dataset.upw, 'PATCH', {password: pw}); }
+  if (x && confirm('¿Eliminar este usuario?')) userCall('/api/users/' + x.dataset.udel, 'DELETE');
+});
+function renderDash() {
+  const chs = S.channels, sy = S.system || {}, T = S.totals || {}, al = S.alerts || [], d = S.disk;
+  const live = chs.filter(c => c.program && c.program.online).length, bk = chs.filter(c => c.program && c.program.active === 'backup').length;
+  const recs = chs.filter(c => c.recording && c.recording.state === 'recording').length;
+  const pushes = chs.flatMap(c => c.outputs.filter(o => o.kind === 'push' && o.enabled)), pl = pushes.filter(o => o.status.state === 'live').length;
+  const k = (t, v, sub) => `<div><span class="mu">${t}</span><b>${v}</b>${sub ? `<span class="mu">${sub}</span>` : ''}</div>`;
+  $('#kp').innerHTML = [k('Canales con programa', `${live} / ${chs.length}`), k('En backup', bk), k('Grabando', recs), k('Salidas conectadas', `${pl} / ${pushes.length}`),
+    k('Alertas', al.length), k('Entrada total', nf(T.in_mbps || 0) + ' Mbps'), k('Salida a CDNs', nf(T.out_mbps || 0) + ' Mbps'), k('Espectadores', T.viewers || 0),
+    k('CPU', sy.cpu != null ? nf(sy.cpu, 0) + ' %' : '—'), k('Memoria', sy.mem_total ? nf(sy.mem_used / sy.mem_total * 100, 0) + ' %' : '—', sy.mem_total ? bytes(sy.mem_used) + ' de ' + bytes(sy.mem_total) : ''),
+    k('Disco libre', bytes(d.free), 'grabaciones ' + bytes(d.recordings))].join('');
+  $('#dal').innerHTML = al.length ? al.map(a => `<div class="al"><span class="dot ${a.level === 'bad' ? 'r' : 'a'}"></span><span>${a.channel ? '<b>' + esc(a.channel) + '</b> · ' : ''}${esc(a.text)}</span></div>`).join('') : '<span class="mu"><span class="dot g"></span> Todo en orden</span>';
+  $('#dcards').innerHTML = chs.map(c => {
+    const pr = c.program || {}, a = pr.active ? c.inputs[pr.active] : null, rc = c.recording || {}, pu = c.outputs.filter(o => o.kind === 'push' && o.enabled);
+    const col = !a ? 'r' : ({ok: 'g', warn: 'a', bad: 'r'}[a.health]), v = a && a.video;
+    const rtxt = rc.state === 'recording' ? '<span class="dot r"></span> Grabando' : rc.state === 'waiting' ? '<span class="dot a"></span> Esperando' : (rc.auto ? 'Automática' : 'No');
+    return `<button type="button" class="card" data-ch="${esc(c.name)}"><span class="row"><span class="dot ${col}"></span><b style="font-size:16px">${esc(c.name)}</b><span class="sp"></span><span class="badge">${a ? (pr.active === 'main' ? 'Main' : 'Backup activo') + (pr.mode !== 'auto' ? ' · forzado' : '') : 'Sin señal'}</span></span>
+<dl><dt>Bitrate</dt><dd>${a ? nf(a.mbps) + ' Mbps' : '—'}</dd><dt>Vídeo</dt><dd>${v ? `${v.width}×${v.height} ${esc(v.codec)}` : '—'}</dd><dt>Estado</dt><dd>${a ? esc(a.reason) : 'sin señal'}</dd>
+<dt>Grabación</dt><dd>${rtxt}</dd><dt>Salidas</dt><dd>${pu.filter(o => o.status.state === 'live').length} de ${pu.length} conectadas</dd><dt>Espectadores</dt><dd>${pr.readers || 0}</dd></dl></button>`;
+  }).join('') || '<p class="mu">Aún no hay canales. Crea el primero con «Nuevo canal».</p>';
+}
+boot(); setInterval(poll, 2000);
 </script>
 </body>
 </html>

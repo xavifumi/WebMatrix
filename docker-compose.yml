@@ -22,6 +22,8 @@ services:
       PUBLIC_HOST: ${PUBLIC_HOST:-}      # IP o nombre del servidor visible desde tu red (p. ej. 192.168.1.20)
       RETENTION_DAYS: ${RETENTION_DAYS:-14}
       RECORD_SEGMENT_SECONDS: ${RECORD_SEGMENT_SECONDS:-1800}
+      ADMIN_USER: ${ADMIN_USER:-}          # opcional: crea este administrador en el primer arranque
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       INTERNAL_KEY: ${INTERNAL_KEY:-}   # opcional: clave interna fija; vacía = se genera en cada arranque
     volumes:
       - ./data:/data

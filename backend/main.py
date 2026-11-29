@@ -6,10 +6,14 @@ from datetime import datetime, timezone
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import StreamingResponse
+from urllib.parse import parse_qs
+
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 import outputs
+import recordings
+import security
 from switcher import Program
 
 API = os.getenv("MEDIAMTX_API", "http://mediamtx:9997")
@@ -39,12 +43,17 @@ create table if not exists inputs(channel text, role text, key text, primary key
 create table if not exists outputs(id integer primary key autoincrement, channel text, name text, kind text,
   protocol text, url text, key text, enabled integer default 1);
 """)
-for col, ddl in (("mode", "text default 'auto'"), ("locked", "integer default 0")):
+for col, ddl in (("mode", "text default 'auto'"), ("locked", "integer default 0"),
+                 ("rec_on", "integer default 0"), ("rec_auto", "integer default 0")):
     try:
         db.execute(f"alter table channels add column {col} {ddl}")
     except sqlite3.OperationalError:
         pass
 
+recordings.init(db)
+security.init(db, INTERNAL_KEY)
+if os.getenv("ADMIN_USER") and os.getenv("ADMIN_PASSWORD") and security.count_users() == 0:
+    security.create_user(os.environ["ADMIN_USER"], os.environ["ADMIN_PASSWORD"], "admin")
 rt, known, sess = {}, {}, {}   # métricas por path, canales vistos, sesión por canal
 view = {"ok": False, "error": "arrancando", "channels": [], "usage": {}}
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
@@ -165,6 +174,53 @@ def health(r, silent=0):
     if silent >= 5:
         return "warn", "audio en silencio"
     return "ok", "señal correcta"
+
+
+_cpu_prev = None
+
+
+def sys_sample():
+    """CPU y memoria leídas de /proc (en Docker reflejan el equipo anfitrión o su máquina virtual)."""
+    global _cpu_prev
+    out = {}
+    try:
+        v = list(map(int, open("/proc/stat").readline().split()[1:]))
+        idle, total = v[3] + v[4], sum(v)
+        if _cpu_prev and total > _cpu_prev[1]:
+            out["cpu"] = round(100 * (1 - (idle - _cpu_prev[0]) / (total - _cpu_prev[1])), 1)
+        _cpu_prev = (idle, total)
+        mem = {l.split(":")[0]: int(l.split()[1]) * 1024 for l in open("/proc/meminfo")}
+        out.update(mem_total=mem["MemTotal"], mem_used=mem["MemTotal"] - mem["MemAvailable"], load=round(os.getloadavg()[0], 2))
+    except (OSError, KeyError, ValueError):
+        pass
+    return out
+
+
+def build_alerts(chans, disk):
+    """Condiciones que merecen atención del operador (no incluye canales simplemente sin usar)."""
+    al = []
+    for c in chans:
+        n, pr = c["name"], c.get("program") or {}
+        if pr.get("active") and not any((pr.get("alive") or {}).values()):
+            al.append({"level": "bad", "channel": n, "text": "Sin señal en ninguna entrada"})
+        elif pr.get("active") == "backup" and pr.get("mode") == "auto":
+            al.append({"level": "warn", "channel": n, "text": "Emitiendo desde backup: main no está sana"})
+        if any((i.get("online") for i in c["inputs"].values())) and pr.get("online") is False and not pr.get("pending"):
+            al.append({"level": "bad", "channel": n, "text": "Hay señal pero el programa no se publica"})
+        for role, i in c["inputs"].items():
+            if i.get("online") and i.get("health") in ("warn", "bad"):
+                al.append({"level": "bad" if i["health"] == "bad" else "warn", "channel": n, "text": f"Entrada {role}: {i['reason']}"})
+        for o in c.get("outputs", []):
+            st = o["status"]
+            if o["kind"] == "push" and o["enabled"] and st.get("state") == "retry":
+                al.append({"level": "bad", "channel": n, "text": f"Salida «{o['name']}»: reintentando ({st.get('attempts', 0)}) · {st.get('error', '')[:80]}"})
+        rec = c.get("recording") or {}
+        if (rec.get("on") or rec.get("auto")) and rec.get("state") == "waiting" and pr.get("online"):
+            al.append({"level": "warn", "channel": n, "text": "La grabación no arranca: " + (rec.get("error") or "esperando")})
+    free = disk["free"] / disk["total"] if disk.get("total") else 1
+    if free < 0.10:
+        al.append({"level": "bad" if free < 0.05 else "warn", "channel": "", "text": f"Disco casi lleno: libre {free * 100:.0f} %"})
+    return sorted(al, key=lambda a: a["level"] != "bad")
 
 
 def prog_view(ch):
@@ -309,12 +365,37 @@ def usage():
     return out
 
 
+def read_url(ch):
+    return f"{RTMP}/{ch}/program?user=verneta&pass={INTERNAL_KEY}"
+
+
+_last = {"scan": 0.0, "clean": 0.0}
+
+
+async def rec_tick():
+    flags = {n: (bool(o), bool(a)) for n, o, a in db.execute("select name, rec_on, rec_auto from channels")}
+    desired = {}
+    for c in view["channels"]:
+        on, auto = flags.get(c["name"], (False, False))
+        desired[c["name"]] = on or (auto and c["program"]["online"])
+    recordings.reconcile(desired, read_url)
+    now = time.time()
+    if now - _last["scan"] > 5:
+        _last["scan"] = now
+        await recordings.scan()
+    if now - _last["clean"] > 3600:
+        _last["clean"] = now
+        recordings.cleanup()
+
+
 async def loop():
     async with httpx.AsyncClient(timeout=3) as c:
         while True:
             try:
                 await sample(c)
-                outputs.reconcile(output_rows(), lambda ch: f"{RTMP}/{ch}/program?user=verneta&pass={INTERNAL_KEY}")
+                outputs.reconcile(output_rows(), read_url)
+                await rec_tick()
+                view["system"] = sys_sample()
             except Exception as e:
                 view.update(ok=False, error=type(e).__name__)
             await asyncio.sleep(INTERVAL)
@@ -326,32 +407,83 @@ async def lifespan(_):
     yield
     task.cancel()
     outputs.stop_all()
+    recordings.stop_all()
     for p in programs.values():
         p.stop()
 
 
-VERSION = "0.1.4"
+VERSION = "0.3.1"
 app = FastAPI(lifespan=lifespan)
 
 
+RANK = {"viewer": 1, "operator": 2, "admin": 3}
+PUBLIC = {"/api/auth", "/api/login", "/api/setup", "/api/session"}      # /api/auth lo llama MediaMTX
+OP_POST = re.compile(r"^/api/channels/[^/]+/(mode|record)$|^/api/recordings/\d+/exports$")
+OP_DEL = re.compile(r"^/api/exports/[^/]+$")
+OP_PATCH = re.compile(r"^/api/outputs/\d+$")                            # el operador solo puede encender/apagar (se comprueba en el endpoint)
+
+
+def need_role(method, path):
+    if path in ("/api/logout", "/api/me/password"):
+        return "viewer"
+    if method == "GET":
+        return "admin" if path.startswith(("/api/users", "/api/audit")) else "viewer"
+    if (method == "POST" and OP_POST.match(path)) or (method == "DELETE" and OP_DEL.match(path)) or (method == "PATCH" and OP_PATCH.match(path)):
+        return "operator"
+    return "admin"
+
+
 @app.middleware("http")
-async def no_cache(request: Request, call_next):
-    """El panel (HTML/JS) nunca se guarda en caché: tras actualizar siempre se ve la versión nueva."""
+async def guard(request: Request, call_next):
+    """Exige sesión y rol en toda la API (salvo login/configuración y el callback de MediaMTX); audita las acciones;
+    y el panel (HTML/JS) nunca se guarda en caché."""
+    path = request.url.path
+    if path.startswith("/api/") and path not in PUBLIC:
+        user = security.user_from_request(request)
+        if not user:
+            return JSONResponse({"detail": "No autenticado"}, status_code=401)
+        if RANK[user["role"]] < RANK[need_role(request.method, path)]:
+            return JSONResponse({"detail": "No tienes permiso para esta acción"}, status_code=403)
+        request.state.user = user
+        resp = await call_next(request)
+        if request.method != "GET" and path != "/api/logout":
+            security.audit(user["username"], f"{request.method} {path} → {resp.status_code}")
+        return resp
     resp = await call_next(request)
-    if not request.url.path.startswith("/api/"):
+    if not path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-cache"
     return resp
 
 
 @app.get("/api/state")
-def state():
+def state(request: Request):
     ev = db.execute("select ts, channel, type, message from events order by rowid desc limit 40").fetchall()
     outs = {}
     for o in output_rows():
         st = outputs.status(o["id"]) if o["kind"] == "push" else {"state": "available" if o["enabled"] else "off"}
         outs.setdefault(o["channel"], []).append({**o, "status": st})
-    chans = [{**c, "outputs": outs.get(c["name"], [])} for c in view["channels"]]
-    return {**view, "version": VERSION, "channels": chans, "usage": usage(), "public": PORTS,
+    flags = {n: (bool(o), bool(a)) for n, o, a in db.execute("select name, rec_on, rec_auto from channels")}
+
+    def rec_view(name):
+        on, auto = flags.get(name, (False, False))
+        cur = next((s for s in recordings.sessions(name) if s["live"]), None) if recordings.status(name)["state"] != "off" else None
+        return {"on": on, "auto": auto, **recordings.status(name),
+                "current": {"start": cur["start"], "duration": cur["duration"], "size": cur["size"]} if cur else None}
+    chans = [{**c, "outputs": outs.get(c["name"], []), "recording": rec_view(c["name"])} for c in view["channels"]]
+    me = request.state.user
+    if me["role"] != "admin":                   # los secretos solo los ve quien debe: claves de salida solo el admin, de entrada también el operador
+        for c in chans:
+            if me["role"] == "viewer":
+                c["keys"] = {}
+            for o in c["outputs"]:
+                o["key"] = ""
+                if me["role"] == "viewer":
+                    o["url"] = re.sub(r"(://[^/]+).*", r"\1/…", o["url"])
+    disk = recordings.disk()
+    totals = {"in_mbps": round(sum(i.get("mbps", 0) for c in chans for i in c["inputs"].values() if i.get("online")), 2),
+              "out_mbps": round(sum(o["status"].get("bitrate_kbps", 0) for c in chans for o in c["outputs"] if o["kind"] == "push") / 1000, 2),
+              "viewers": sum((c.get("program") or {}).get("readers", 0) for c in chans)}
+    return {**view, "me": me, "version": VERSION, "disk": disk, "alerts": build_alerts(chans, disk), "totals": totals, "channels": chans, "usage": usage(), "public": PORTS,
             "events": [{"ts": a, "channel": b, "type": c, "message": d} for a, b, c, d in ev]}
 
 
@@ -374,6 +506,7 @@ async def auth(req: Request):
     b = await req.json()
     action, path, proto = b.get("action"), b.get("path") or "", b.get("protocol") or ""
     pw = str(b.get("password") or "")
+    tok = b.get("token") or (parse_qs(b.get("query") or "").get("pass") or [""])[0]   # WebRTC: token Bearer o ?pass=
     ch, _, role = path.rpartition("/")
     row = db.execute("select key from inputs where channel=? and role=?", (ch, role)).fetchone()
     exists = bool(db.execute("select 1 from channels where name=?", (ch,)).fetchone())
@@ -383,10 +516,10 @@ async def auth(req: Request):
         if exists and hmac.compare_digest(pw, INTERNAL_KEY):   # servicios internos (conmutador, salidas)
             ok = True
         elif role == "program" and exists:   # program: panel y servicios internos siempre; SRT/RTMP externos solo con una salida pull activa
-            ok = proto in ("webrtc", "rtsp") or bool(db.execute(
+            ok = proto == "rtsp" or (proto == "webrtc" and security.check_preview_token(tok, path)) or bool(db.execute(
                 "select 1 from outputs where channel=? and kind='pull' and protocol=? and enabled=1", (ch, proto)).fetchone())
         else:
-            ok = bool(row) and proto in ("webrtc", "rtsp")
+            ok = bool(row) and proto == "rtsp"
     else:
         ok = False
     return Response(status_code=200 if ok else 401)
@@ -491,6 +624,8 @@ async def edit_output(oid: int, req: Request):
     if not cur:
         raise HTTPException(404, "Salida no encontrada")
     b = await req.json()
+    if req.state.user["role"] != "admin" and set(b) - {"enabled"}:
+        raise HTTPException(403, "Un operador solo puede encender o apagar salidas")
     new = {**cur, **{k: (str(v).strip() if k != "enabled" else bool(v)) for k, v in b.items() if k in ("name", "protocol", "url", "key", "enabled")}}
     check_output(new)
     db.execute("update outputs set name=?, protocol=?, url=?, key=?, enabled=? where id=?",
@@ -508,6 +643,212 @@ def delete_output(oid: int):
     db.commit()
     if cur:
         event(cur["channel"], "output", f"Salida «{cur['name']}» eliminada")
+    return {"ok": True}
+
+
+@app.post("/api/channels/{name}/record")
+async def set_record(name: str, req: Request):
+    b = await req.json()
+    cur = db.execute("select rec_on, rec_auto from channels where name=?", (name,)).fetchone()
+    if not cur:
+        raise HTTPException(404, "Canal no encontrado")
+    on = bool(b["on"]) if "on" in b else bool(cur[0])
+    auto = bool(b["auto"]) if "auto" in b else bool(cur[1])
+    db.execute("update channels set rec_on=?, rec_auto=? where name=?", (int(on), int(auto), name))
+    db.commit()
+    if on != bool(cur[0]):
+        event(name, "record", "Grabación iniciada" if on else "Grabación detenida")
+    if auto != bool(cur[1]):
+        event(name, "record", "Grabación automática " + ("activada" if auto else "desactivada"))
+    await rec_tick()          # aplica el cambio ya, sin esperar al siguiente ciclo
+    return {"ok": True}
+
+
+@app.get("/api/recordings")
+def list_recordings(channel: str = ""):
+    ss = [{**{k: s[k] for k in ("id", "channel", "start", "duration", "playable", "size", "live")}, "segments": len(s["segments"])}
+          for s in recordings.sessions(channel or None)[:300]]
+    return {"sessions": ss, "exports": recordings.list_exports(), "disk": recordings.disk()}
+
+
+@app.get("/api/recordings/{sid}/play")
+async def play_recording(sid: int):   # async: el remux se lanza como tarea en segundo plano
+    s = recordings.get_session(sid)
+    if not s:
+        raise HTTPException(404, "Grabación no encontrada")
+    st, name = recordings.prepare(s)
+    return {"state": st, "url": f"/api/media/play/{name}" if st == "ready" else None, "duration": s["playable"], "live": s["live"]}
+
+
+@app.get("/api/media/play/{name}")
+def media_play(name: str, download: int = 0):
+    path = os.path.join(recordings.CACHE_DIR, name)
+    if not re.fullmatch(r"[0-9]+-[0-9]+-[0-9]+\.mp4", name) or not os.path.exists(path):
+        raise HTTPException(404, "Archivo no disponible")
+    return FileResponse(path, media_type="video/mp4", filename=("grabacion-" + name) if download else None)
+
+
+@app.post("/api/recordings/{sid}/exports")
+async def create_export(sid: int, req: Request):
+    s = recordings.get_session(sid)
+    if not s or not s["files"]:
+        raise HTTPException(404, "Grabación no disponible")
+    b = await req.json()
+    try:
+        a, e = float(b.get("start")), float(b.get("end"))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Tiempos no válidos")
+    mode = b.get("mode", "fast")
+    if mode not in ("fast", "precise") or not (0 <= a < e <= s["playable"] + 0.5) or e - a > 4 * 3600:
+        raise HTTPException(400, "Rango de recorte no válido")
+    return {"id": recordings.start_export(s, a, min(e, s["playable"]), mode)}
+
+
+@app.get("/api/exports/{eid}/download")
+def download_export(eid: str):
+    r = db.execute("select file from exports where id=? and state='done'", (eid,)).fetchone()
+    path = os.path.join(recordings.EXPORT_DIR, r[0]) if r else ""
+    if not r or not os.path.exists(path):
+        raise HTTPException(404, "Exportación no disponible")
+    return FileResponse(path, media_type="video/mp4", filename=r[0])
+
+
+@app.delete("/api/recordings/{sid}")
+def delete_recording(sid: int):
+    s = recordings.get_session(sid)
+    if not s:
+        raise HTTPException(404, "Grabación no encontrada")
+    if s["live"]:
+        raise HTTPException(409, "La grabación está en curso")
+    recordings.delete_session(s)
+    return {"ok": True}
+
+
+@app.delete("/api/exports/{eid}")
+def delete_export(eid: str):
+    recordings.delete_export(eid)
+    return {"ok": True}
+
+
+def set_cookie(resp, request, token):
+    secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+    resp.set_cookie("vn_session", token, max_age=security.SESSION_SECONDS, httponly=True, samesite="lax", secure=secure, path="/")
+    return resp
+
+
+def start_session(request, user, status=200):
+    token = security.new_session(user["id"])
+    return set_cookie(JSONResponse({"user": user}, status_code=status), request, token)
+
+
+@app.get("/api/session")
+def session_info(request: Request):
+    user = security.user_from_request(request)
+    if user:
+        return {"user": user}
+    return JSONResponse({"setup_needed": security.count_users() == 0}, status_code=401)
+
+
+@app.post("/api/setup")
+async def setup(request: Request):
+    if security.count_users() > 0:
+        raise HTTPException(409, "Ya hay usuarios creados")
+    b = await request.json()
+    try:
+        uid = security.create_user(str(b.get("username", "")).strip(), str(b.get("password", "")), "admin")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    security.audit(b["username"], "Administrador inicial creado")
+    return start_session(request, {"id": uid, "username": b["username"].strip(), "role": "admin", "disabled": False})
+
+
+@app.post("/api/login")
+async def login(request: Request):
+    b = await request.json()
+    name, pw = str(b.get("username", "")).strip(), str(b.get("password", ""))
+    key = f"{request.client.host if request.client else '?'}|{name.lower()}"
+    if security.rate_limited(key):
+        raise HTTPException(429, "Demasiados intentos. Espera unos minutos.")
+    user = security.authenticate(name, pw)
+    if not user:
+        security.record_fail(key)
+        security.audit(name or "?", "Inicio de sesión fallido")
+        raise HTTPException(401, "Usuario o contraseña incorrectos")
+    security.clear_fails(key)
+    security.audit(user["username"], "Inicio de sesión")
+    return start_session(request, user)
+
+
+@app.post("/api/logout")
+def logout(request: Request):
+    tok = request.cookies.get("vn_session")
+    if tok:
+        security.end_session(tok)
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie("vn_session", path="/")
+    return resp
+
+
+@app.post("/api/me/password")
+async def my_password(request: Request):
+    b = await request.json()
+    try:
+        security.change_own_password(request.state.user["id"], str(b.get("current", "")), str(b.get("new", "")), request.cookies.get("vn_session", ""))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    security.audit(request.state.user["username"], "Contraseña cambiada")
+    return {"ok": True}
+
+
+@app.get("/api/preview-token")
+def preview_token(path: str, request: Request):
+    ch, _, role = path.rpartition("/")
+    if role != "program" or not exists_channel(ch):
+        raise HTTPException(404, "Ruta no válida")
+    return {"token": security.preview_token(path)}
+
+
+@app.get("/api/users")
+def users_list():
+    return {"users": security.list_users(), "audit": security.list_audit()}
+
+
+@app.post("/api/users")
+async def users_create(request: Request):
+    b = await request.json()
+    try:
+        uid = security.create_user(str(b.get("username", "")).strip(), str(b.get("password", "")), str(b.get("role", "viewer")))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    security.audit(request.state.user["username"], f"Usuario creado: {b['username'].strip()} ({b.get('role')})")
+    return {"id": uid}
+
+
+@app.patch("/api/users/{uid}")
+async def users_update(uid: int, request: Request):
+    b = await request.json()
+    try:
+        name = security.update_user(uid, role=b.get("role"), disabled=b.get("disabled"), password=b.get("password"))
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    what = ", ".join(k for k in ("role", "disabled", "password") if k in b)
+    security.audit(request.state.user["username"], f"Usuario modificado: {name} ({what})")
+    return {"ok": True}
+
+
+@app.delete("/api/users/{uid}")
+def users_delete(uid: int, request: Request):
+    if uid == request.state.user["id"]:
+        raise HTTPException(400, "No puedes eliminar tu propio usuario")
+    try:
+        name = security.delete_user(uid)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    security.audit(request.state.user["username"], f"Usuario eliminado: {name}")
     return {"ok": True}
 
 

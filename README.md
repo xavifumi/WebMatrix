@@ -14,13 +14,16 @@ Panel: http://localhost:8080
 
 ## Uso rápido
 
+0. En el primer acceso el panel pide **crear el administrador** (o define `ADMIN_USER` y `ADMIN_PASSWORD` en `.env`).
+   La página **Resumen** muestra todos los canales, el estado del sistema y las alertas.
 1. **Nuevo canal**: se crea con una clave para main y otra para backup.
 2. **Datos de entrada**: copia servidor y clave (o la URL completa) en tu encoder. Pulsa un campo para copiarlo.
 3. Cuando llega señal aparece el **preview del programa**, los datos de la señal y los **vúmetros** de cada entrada.
 4. **Salidas**: añade un *push* (RTMP, RTMPS o SRT) a un CDN, o un *pull* (SRT, RTMP) para reproductores locales.
    Cada salida tiene interruptor de encendido y botón de edición.
 
-Sin encoder real: `./scripts/test-sources.sh localhost NOMBRE_DEL_CANAL` simula main (SRT) y backup (RTMP).
+Sin encoder real: `./scripts/test-sources.sh localhost NOMBRE_DEL_CANAL` simula main (SRT) y backup (RTMP); pide usuario y contraseña
+(o usa `VN_USER` y `VN_PASS`).
 
 Publicar en un canal: SRT `srt://IP:8890?streamid=publish:CANAL/main:verneta:CLAVE`, RTMP `rtmp://IP:1935/CANAL/main?user=verneta&pass=CLAVE`.
 
@@ -37,6 +40,18 @@ los tiempos para que `program` nunca se desconecte; así las salidas, el preview
 - Limitación: main y backup deben tener los mismos parámetros de codec y resolución. La conmutación sin ningún
   congelado requeriría reencodar (modo A del documento de visión).
 
+## Grabación
+
+En cada canal, la franja bajo el preview graba `program`: botón **Grabar / Detener** y un interruptor **Automática** que graba
+siempre que haya programa. Se guarda sin reencodar en archivos fMP4 (de 30 min por defecto) dentro de `./recordings`.
+Como `program` no se corta al conmutar, una grabación continúa aunque falle main.
+
+La página **Grabaciones** (menú lateral) permite filtrar por canal y fecha, reproducir en el navegador antes de descargar,
+ver la línea de tiempo del día (pulsa para saltar, arrastra para elegir un fragmento), descargar la grabación completa y
+**recortar**: modo *Rápido* (sin reencodar; el corte se ajusta al keyframe, hasta 2 s) o *Preciso* (reencoda, al fotograma).
+Los fragmentos aparecen en «Exportaciones». Las grabaciones se borran a los 14 días (`RETENTION_DAYS`, 0 = nunca).
+La reproducción de una grabación en curso solo incluye lo ya guardado.
+
 ## Audio
 
 Un vúmetro por entrada, medido en el servidor con ffmpeg (funciona con AAC). El estado «Correcto», «Muy bajo» o
@@ -45,13 +60,24 @@ entrada pasa a «degradada» y se registra un evento.
 
 ## Qué falta
 
-Grabación y biblioteca de grabaciones, fps/GOP (ffprobe), usuarios y roles, HTTPS, alertas, conmutación con reencode,
-dashboard global y consumo por salida. Ver las fases del documento de visión.
+fps/GOP (ffprobe), HTTPS integrado, avisos externos (Telegram, correo, webhooks), conmutación con reencode (sin ningún congelado),
+consumo desglosado por salida y grabación de cada entrada por separado. Ver las fases del documento de visión.
 
-## Seguridad
+## Usuarios y seguridad
 
-Publicar exige la clave de la entrada y leer `program` por SRT/RTMP exige una salida pull activa. Ver el panel todavía no
-pide usuario: úsalo en red local. No publiques los puertos 9997 ni 9998 de MediaMTX.
+Todo el panel exige inicio de sesión (sesión de 7 días en una cookie HttpOnly; contraseñas con scrypt; 5 intentos fallidos bloquean
+ese usuario desde esa IP durante 5 min). Hay tres roles:
+
+| Rol | Puede |
+|---|---|
+| **Administrador** | Todo: canales, claves, salidas, grabaciones, usuarios |
+| **Operador** | Conmutar, grabar, encender/apagar salidas, recortar. Ve las claves de entrada, no las de salida |
+| **Solo lectura** | Ver el panel, el preview y las grabaciones, sin claves |
+
+El administrador gestiona las cuentas en **Usuarios** (siempre queda al menos un administrador activo) y ve el registro de actividad.
+El preview WebRTC solo se abre con un token de 2 minutos que genera el panel; publicar exige la clave de la entrada, y leer `program`
+por SRT/RTMP exige una salida pull activa (esas direcciones no llevan contraseña: úsalas solo en red de confianza).
+Sirve el panel tras HTTPS (proxy inverso) si sale de tu red local. No publiques los puertos 9997 ni 9998 de MediaMTX.
 
 ## Emitir desde otro ordenador
 

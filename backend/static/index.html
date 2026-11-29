@@ -81,7 +81,7 @@ button.pri{background:var(--ac);color:#06201c;border-color:var(--ac);font-weight
 .or>div{display:flex;flex-direction:column;min-width:0}
 .or .url{margin:0;background:var(--sf)}.or .cp{margin:0;background:var(--sf)}
 .or small{display:block;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-dialog{background:var(--sf);color:var(--tx);border:1px solid var(--bd);border-radius:12px;padding:20px;width:min(520px,92vw)}
+dialog{--sf:#161a1f;--sf2:#1c2128;--bd:#272e37;--tx:#e8ebef;--mu:#a3adb8;--ac:#2dd4bf;--wn:#fbbf24;--er:#fca5a5;--ok:#86efac;background:#161a1f;color:#e8ebef;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px solid #272e37;border-radius:12px;padding:20px;width:min(520px,92vw)}
 dialog::backdrop{background:rgba(0,0,0,.6)}
 dialog label{display:block;margin-top:12px;color:var(--mu)}
 @media(max-width:900px){.oh{display:none}.or{grid-template-columns:1fr 1fr}}
@@ -96,6 +96,7 @@ pre{background:var(--sf2);padding:12px;border-radius:8px;overflow:auto;margin:8p
 <header class="top">
 <span class="brand">Control de señal</span>
 <span class="mu" id="srv">Conectando…</span>
+<span class="mu mono" id="ver"></span>
 <span class="sp"></span>
 <details class="pop">
 <summary class="btn">Consumo · <span id="u-sum">—</span> este mes</summary>
@@ -179,6 +180,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const nf = (x, d = 1) => Number(x).toLocaleString('es-ES', {minimumFractionDigits: d, maximumFractionDigits: d});
 const bytes = b => b >= 1e9 ? nf(b / 1e9, 2) + ' GB' : b >= 1e6 ? nf(b / 1e6, 1) + ' MB' : nf(b / 1e3, 0) + ' KB';
 const dur = s => { s = Math.max(0, Math.floor(s)); const p = n => String(n).padStart(2, '0'); return `${p(Math.floor(s / 3600))}:${p(Math.floor(s % 3600 / 60))}:${p(s % 60)}`; };
+const UI_VERSION = '0.1.4';
 const LAB = {main: 'Main', backup: 'Backup'};
 const host = () => { let v = ''; try { v = localStorage.getItem('vn_host') || ''; } catch (_) {} return v || (S && S.public.host) || location.hostname; };
 let S = null, sel = null, connKey = null;
@@ -228,6 +230,7 @@ function chart(ins) {
 }
 
 function render() {
+  $('#ver').textContent = 'v' + UI_VERSION + (S.version && S.version !== UI_VERSION ? ' · versión antigua en caché: recarga con Ctrl+F5' : '');
   $('#srv').innerHTML = S.ok ? '<span class="dot g"></span> MediaMTX conectado' : `<span class="dot r"></span> Sin conexión con MediaMTX${S.error ? ' · ' + esc(S.error) : ''}`;
   const chs = S.channels;
   if (!chs.find(c => c.name === sel)) sel = chs.length ? chs[0].name : null;

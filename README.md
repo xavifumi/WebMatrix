@@ -64,6 +64,9 @@ pide usuario: úsalo en red local. No publiques los puertos 9997 ni 9998 de Medi
 
 ## Problemas frecuentes
 
+- **La interfaz no refleja los cambios tras actualizar:** reconstruye la imagen (`docker compose up -d --build`; el panel va
+  dentro de la imagen) y recarga con Ctrl+F5. La versión del panel aparece en la barra superior; si no coincide con la del
+  servidor, el navegador tiene una copia antigua y lo avisa.
 - **`pip` no encuentra `av` al construir la imagen («from versions: none»):** suele ser un tiempo de espera de red. El
   `Dockerfile` ya lo amplía; si persiste, repite `docker compose build --no-cache app`. Comprueba tu plataforma con
   `docker run --rm python:3.12-slim uname -m` (hay paquetes precompilados para x86_64 y arm64).

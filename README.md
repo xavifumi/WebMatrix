@@ -29,16 +29,41 @@ Publicar en un canal: SRT `srt://IP:8890?streamid=publish:CANAL/main:verneta:CLA
 
 ## Conmutación main/backup
 
-Cada canal publica `canal/program`. El conmutador funciona **sin reencodar**: cambia de fuente en un keyframe y reescribe
-los tiempos para que `program` nunca se desconecte; así las salidas, el preview y las grabaciones futuras no pierden la conexión.
+Cada canal publica `canal/program`. El conmutador funciona **sin reencodar**: cambia de fuente reescribiendo los tiempos para que
+`program` nunca se desconecte; así las salidas, el preview y las grabaciones no pierden la conexión.
 
-- **Auto:** pasa a backup si la activa no envía paquetes durante 2 s. Vuelve a main tras 10 s estable, con un mínimo de
-  10 s entre cambios voluntarios y un máximo de 3 por minuto.
+- **Auto:** vigila las dos entradas todo el tiempo. Una entrada está **fallida** si no envía paquetes durante 2 s o si su
+  imagen lleva congelada 3 s; en ese caso se cambia a la otra **solo si la otra no está fallida**. Si las dos fallan, no se cambia.
+  Vuelve a main tras 10 s sin ningún problema, con un mínimo de 10 s entre cambios voluntarios y un máximo de 3 por minuto.
 - **Forzar main / Forzar backup / Lock:** control manual desde la cabecera del canal.
-- Medido en pruebas: un lector conectado a `program` no perdió la conexión al cortar main; el congelado de vídeo fue de
-  unos 2 s (detección + espera al siguiente keyframe), con tiempos continuos.
-- Limitación: main y backup deben tener los mismos parámetros de codec y resolución. La conmutación sin ningún
-  congelado requeriría reencodar (modo A del documento de visión).
+- **Cambio inmediato:** de cada entrada se guarda el último GOP; al cambiar se reproduce al instante, sin esperar al siguiente keyframe.
+  Un espectador conectado a `program` ve la imagen congelada lo que tarda la detección (3 s por defecto; unos 2 s si cae la señal)
+  y después vuelve el movimiento.
+
+### Detección de problemas
+
+El análisis es en tiempo real y sin referencia, dentro del propio conmutador (sin procesos extra):
+
+| Problema | Qué hace |
+|---|---|
+| Sin paquetes (2 s) | Entrada fallida: cambia |
+| Imagen congelada (3 s) | Entrada fallida: cambia |
+| Imagen negra (2 s) | Degradada: solo avisa |
+| Bitrate bajo, fps bajos, GOP irregular, falta de audio, silencio | Degradada: solo avisa |
+
+La imagen congelada se detecta en dos etapas para no gastar CPU: en funcionamiento normal solo se miran los keyframes (con dos
+iguales seguidos, o fotogramas P diminutos durante 1 s, se pasa a mirar todos los fotogramas). Medido: un 4 % de un núcleo con dos
+fuentes de 720p, y un 8 % mientras hay una congelación. El panel muestra fps y GOP de la señal activa y el motivo de cada aviso.
+
+Límite: una escena legítimamente estática (una diapositiva fija) se interpreta como congelación. Por eso solo se cambia si la otra
+entrada está sana, y los tiempos se pueden ajustar con `FREEZE_AFTER`, `DEAD_AFTER`, `BLACK_AFTER` y `RETURN_STABLE`.
+Main y backup deben tener los mismos parámetros de codec y resolución.
+
+### Pruebas de fallos
+
+`tests/faults.py` arranca MediaMTX, el backend y emisores de ffmpeg, inyecta un fallo en main y mide cuándo cambia el programa y cuánto
+tiempo ve la imagen congelada un espectador: `python3 tests/faults.py sano|congelar|negro|caida|ambas_congeladas [segundos]`
+(requiere `mediamtx`, `ffmpeg` y `pip install av fastapi uvicorn httpx`; ver variables al inicio del archivo).
 
 ## Grabación
 
@@ -60,7 +85,7 @@ entrada pasa a «degradada» y se registra un evento.
 
 ## Qué falta
 
-fps/GOP (ffprobe), HTTPS integrado, avisos externos (Telegram, correo, webhooks), conmutación con reencode (sin ningún congelado),
+pantalla de reserva (slate) cuando fallan las dos entradas, aviso de parámetros incompatibles entre main y backup, reglas de conmutación editables por canal, HTTPS integrado, avisos externos (Telegram, correo, webhooks), conmutación con reencode (sin ningún congelado),
 consumo desglosado por salida y grabación de cada entrada por separado. Ver las fases del documento de visión.
 
 ## Usuarios y seguridad

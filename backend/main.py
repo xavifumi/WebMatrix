@@ -333,10 +333,16 @@ async def sample(c):
                     r["sil"] = silent >= 5
                     event(ch, "audio", f"Entrada {role}: audio en silencio" if r["sil"] else f"Entrada {role}: audio recuperado")
                 h, why = health(r, silent)
+                ph = ((programs[ch].status().get("health") or {}).get(role) or {}) if ch in programs else {}
+                if ph.get("sev") == 2 and ph.get("reasons"):        # el análisis de vídeo manda: congelada = fallo
+                    h, why = "bad", ph["reasons"][0]
+                elif ph.get("sev") == 1 and ph.get("reasons") and h == "ok":
+                    h, why = "warn", ph["reasons"][0]
                 inputs[role] = {"role": role, "path": name, "configured": True, "online": True, "protocol": r["protocol"],
                                 "since": r["since"], "mbps": r["hist"][-1] if r["hist"] else 0, "hist": list(r["hist"]),
                                 "video": r["video"], "audio": r["audio"], "readers": r["readers"], "errors": r["errors"],
-                                "srt": r["srt"], "health": h, "reason": why}
+                                "srt": r["srt"], "health": h, "reason": why, "fps": ph.get("fps"), "gop": ph.get("gop"),
+                                "freeze_s": ph.get("freeze_s", 0), "black_s": ph.get("black_s", 0)}
             else:
                 inputs[role] = {"role": role, "path": name, "configured": True, "online": False,
                                 "hist": list(r["hist"]) if r else [], "health": "down", "reason": "sin señal"}
@@ -412,7 +418,7 @@ async def lifespan(_):
         p.stop()
 
 
-VERSION = "0.3.1"
+VERSION = "0.4.0"
 app = FastAPI(lifespan=lifespan)
 
 
@@ -469,7 +475,8 @@ def state(request: Request):
         cur = next((s for s in recordings.sessions(name) if s["live"]), None) if recordings.status(name)["state"] != "off" else None
         return {"on": on, "auto": auto, **recordings.status(name),
                 "current": {"start": cur["start"], "duration": cur["duration"], "size": cur["size"]} if cur else None}
-    chans = [{**c, "outputs": outs.get(c["name"], []), "recording": rec_view(c["name"])} for c in view["channels"]]
+    chans = [{**c, "program": {**c["program"], **(programs[c["name"]].status() if c["name"] in programs else {})},   # estado del motor al instante
+              "outputs": outs.get(c["name"], []), "recording": rec_view(c["name"])} for c in view["channels"]]
     me = request.state.user
     if me["role"] != "admin":                   # los secretos solo los ve quien debe: claves de salida solo el admin, de entrada también el operador
         for c in chans:

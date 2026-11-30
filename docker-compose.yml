@@ -20,6 +20,10 @@ services:
     environment:
       MEDIAMTX_API: http://mediamtx:9997
       PUBLIC_HOST: ${PUBLIC_HOST:-}      # IP o nombre del servidor visible desde tu red (p. ej. 192.168.1.20)
+      DEAD_AFTER: ${DEAD_AFTER:-2}          # s sin paquetes para dar una entrada por caída
+      FREEZE_AFTER: ${FREEZE_AFTER:-3}      # s con la imagen congelada para dar una entrada por fallida
+      BLACK_AFTER: ${BLACK_AFTER:-2}        # s en negro para avisar
+      RETURN_STABLE: ${RETURN_STABLE:-10}   # s de main sin problemas antes de volver a ella
       RETENTION_DAYS: ${RETENTION_DAYS:-14}
       RECORD_SEGMENT_SECONDS: ${RECORD_SEGMENT_SECONDS:-1800}
       ADMIN_USER: ${ADMIN_USER:-}          # opcional: crea este administrador en el primer arranque

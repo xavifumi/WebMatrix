@@ -286,7 +286,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const nf = (x, d = 1) => Number(x).toLocaleString('es-ES', {minimumFractionDigits: d, maximumFractionDigits: d});
 const bytes = b => b >= 1e9 ? nf(b / 1e9, 2) + ' GB' : b >= 1e6 ? nf(b / 1e6, 1) + ' MB' : nf(b / 1e3, 0) + ' KB';
 const dur = s => { s = Math.max(0, Math.floor(s)); const p = n => String(n).padStart(2, '0'); return `${p(Math.floor(s / 3600))}:${p(Math.floor(s % 3600 / 60))}:${p(s % 60)}`; };
-const UI_VERSION = '0.3.1';
+const UI_VERSION = '0.4.0';
 const LAB = {main: 'Main', backup: 'Backup'};
 const host = () => { let v = ''; try { v = localStorage.getItem('vn_host') || ''; } catch (_) {} return v || (S && S.public.host) || location.hostname; };
 let S = null, sel = null, connKey = null;
@@ -393,6 +393,7 @@ function render() {
     row('Protocolo', esc(act.protocol)),
     row('Vídeo', v ? `${esc(v.codec)} ${esc(v.profile || '')}${v.level ? '@' + esc(v.level) : ''}` : '—'),
     row('Resolución', v ? `${v.width}×${v.height}` : '—'),
+    row('FPS · GOP', act.fps ? `${nf(act.fps, 0)} fps · ${act.gop ? nf(act.gop, 1) + ' s' : '—'}` : '—'),
     row('Audio', a ? `${esc(a.codec)} ${nf(a.sampleRate / 1000, 0)} kHz · ${a.channels} can.` : 'sin audio'),
     row('Tramas con error', act.errors),
     row('Lectores', act.readers),

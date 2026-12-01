@@ -32,37 +32,41 @@ Publicar en un canal: SRT `srt://IP:8890?streamid=publish:CANAL/main:verneta:CLA
 Cada canal publica `canal/program`. El conmutador funciona **sin reencodar**: cambia de fuente reescribiendo los tiempos para que
 `program` nunca se desconecte; así las salidas, el preview y las grabaciones no pierden la conexión.
 
-- **Auto:** vigila las dos entradas todo el tiempo. Una entrada está **fallida** si no envía paquetes durante 2 s o si su
-  imagen lleva congelada 3 s; en ese caso se cambia a la otra **solo si la otra no está fallida**. Si las dos fallan, no se cambia.
-  Vuelve a main tras 10 s sin ningún problema, con un mínimo de 10 s entre cambios voluntarios y un máximo de 3 por minuto.
+- **Auto:** vigila las dos entradas todo el tiempo. Una entrada está **fallida** si su flujo se interrumpe (de las dos pistas, o solo
+  del vídeo, o solo del audio) o si su imagen lleva congelada 2 s; en ese caso se cambia a la otra **solo si la otra no está fallida**.
+  Si las dos fallan, no se cambia. Vuelve a main tras 10 s sin ningún problema, con un mínimo de 10 s entre cambios voluntarios y un
+  máximo de 3 por minuto.
 - **Forzar main / Forzar backup / Lock:** control manual desde la cabecera del canal.
 - **Cambio inmediato:** de cada entrada se guarda el último GOP; al cambiar se reproduce al instante, sin esperar al siguiente keyframe.
-  Un espectador conectado a `program` ve la imagen congelada lo que tarda la detección (3 s por defecto; unos 2 s si cae la señal)
-  y después vuelve el movimiento.
 
-### Detección de problemas
+### Detección de problemas y tiempo de reacción
 
-El análisis es en tiempo real y sin referencia, dentro del propio conmutador (sin procesos extra):
+El análisis es en tiempo real y sin referencia, dentro del propio conmutador (sin procesos extra). Los huecos del flujo no se miden con un
+temporizador fijo: se aprende la cadencia y el jitter de cada pista (fotogramas de vídeo, paquetes de audio) y se da por interrumpida
+cuando el hueco supera varias veces ese jitter, con un mínimo de 0,5 s (`GAP_FLOOR`). Un cierre limpio de la conexión es una caída inmediata.
 
-| Problema | Qué hace |
-|---|---|
-| Sin paquetes (2 s) | Entrada fallida: cambia |
-| Imagen congelada (3 s) | Entrada fallida: cambia |
-| Imagen negra (2 s) | Degradada: solo avisa |
-| Bitrate bajo, fps bajos, GOP irregular, falta de audio, silencio | Degradada: solo avisa |
+| Problema | Qué hace | Tiempo medido que ve un espectador de `program` |
+|---|---|---|
+| Entrada sin paquetes (caída, red atascada) | Fallida: cambia | ~0,6 s (antes 2,1 s) |
+| Solo vídeo interrumpido (el audio sigue) | Fallida: cambia | ~1,0 s |
+| Solo audio interrumpido (el vídeo sigue) | Fallida: cambia a los 1,5 s (`AUDIO_LOST_AFTER`; `AUDIO_LOST_ACTION=alert` para que solo avise) | sin parón de imagen |
+| Imagen congelada (`FREEZE_AFTER`, 2 s) | Fallida: cambia | ~2,1 s (antes 3,1 s; con 1,5 s: 1,6 s) |
+| Imagen negra (2 s) | Degradada: solo avisa | — |
+| Bitrate bajo, fps bajos, GOP irregular, silencio | Degradada: solo avisa | — |
+| Microcortes de 0,3 s repetidos | No cambia | — |
 
-La imagen congelada se detecta en dos etapas para no gastar CPU: en funcionamiento normal solo se miran los keyframes (con dos
-iguales seguidos, o fotogramas P diminutos durante 1 s, se pasa a mirar todos los fotogramas). Medido: un 4 % de un núcleo con dos
-fuentes de 720p, y un 8 % mientras hay una congelación. El panel muestra fps y GOP de la señal activa y el motivo de cada aviso.
+La imagen congelada se detecta en dos etapas para no gastar CPU: en funcionamiento normal solo se miran los keyframes (con dos iguales
+seguidos, o fotogramas P diminutos durante 1 s, se pasa a mirar todos los fotogramas). Medido: un 5 % de un núcleo con dos fuentes de 720p
+y un 9 % mientras hay una congelación. El panel muestra fps y GOP de la señal activa y el motivo de cada aviso.
 
-Límite: una escena legítimamente estática (una diapositiva fija) se interpreta como congelación. Por eso solo se cambia si la otra
-entrada está sana, y los tiempos se pueden ajustar con `FREEZE_AFTER`, `DEAD_AFTER`, `BLACK_AFTER` y `RETURN_STABLE`.
-Main y backup deben tener los mismos parámetros de codec y resolución.
+Límites: una escena legítimamente estática (una diapositiva fija) se interpreta como congelación; por eso solo se cambia si la otra entrada
+está sana. Bajar `GAP_FLOOR` o `FREEZE_AFTER` acelera la reacción a costa de más falsos cambios con redes con jitter. Probado con señales
+sintéticas de ffmpeg, no con encoders reales. Main y backup deben tener los mismos parámetros de codec y resolución.
 
 ### Pruebas de fallos
 
 `tests/faults.py` arranca MediaMTX, el backend y emisores de ffmpeg, inyecta un fallo en main y mide cuándo cambia el programa y cuánto
-tiempo ve la imagen congelada un espectador: `python3 tests/faults.py sano|congelar|negro|caida|ambas_congeladas [segundos]`
+tiempo ve la imagen congelada un espectador: `python3 tests/faults.py sano|congelar|negro|caida|ambas_congeladas|sinvideo|sinaudio|cortes|pausa [segundos]`
 (requiere `mediamtx`, `ffmpeg` y `pip install av fastapi uvicorn httpx`; ver variables al inicio del archivo).
 
 ## Grabación

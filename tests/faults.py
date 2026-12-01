@@ -2,7 +2,8 @@
 """Pruebas de fallos inyectados contra MediaMTX real + backend + ffmpeg.
 
 Uso: python3 tests/faults.py CASO [duración_s]
-Casos: sano | congelar | negro | caida | ambas_congeladas
+Casos: sano | congelar | negro | caida | ambas_congeladas | sinvideo | sinaudio | cortes | pausa
+(cortes = paradas breves repetidas de main; pausa = una parada larga; duración con STALL=segundos)
 Mide cuándo cambia el programa y cuánto tiempo ve la imagen congelada un espectador conectado a `program`.
 Requiere: mediamtx, ffmpeg y la librería av. Variables: MEDIAMTX_BIN, MEDIAMTX_CFG, BACKEND_DIR.
 """
@@ -41,7 +42,7 @@ def video_args(fault_t, kind):
     """Argumentos de ffmpeg para un emisor sano o con un fallo a los fault_t segundos."""
     src = ["-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=25" if kind == "main" else "testsrc=size=1280x720:rate=25"]
     aud = ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000"]
-    if fault_t is None or CASE in ("sano", "caida") or (CASE == "ambas_congeladas" and False):
+    if fault_t is None or CASE in ("sano", "caida", "pausa", "cortes", "sinaudio", "sinvideo"):
         return src + aud, []
     f = int(fault_t * 25)
     if CASE in ("congelar", "ambas_congeladas"):
@@ -53,7 +54,7 @@ def video_args(fault_t, kind):
 def encoder(url_fmt, kind, fault_t, secs):
     ins, filt = video_args(fault_t, kind)
     enc = ["-c:v", "libx264", "-preset", "veryfast", "-b:v", "1500k", "-g", "50", "-pix_fmt", "yuv420p", "-ac", "2", "-ar", "48000", "-c:a", "aac", "-b:a", "96k"]
-    return ["ffmpeg", "-loglevel", "error", "-re", "-t", str(secs)] + ins + filt + enc + url_fmt
+    return ["ffmpeg", "-loglevel", "error", "-re"] + ins + filt + enc + ["-t", str(secs)] + url_fmt
 
 
 try:
@@ -71,9 +72,23 @@ try:
     api("/api/login", {"username": "admin", "password": "clave-admin-1"}); api("/api/channels", {"name": "evento"}); time.sleep(4)
     keys = api("/api/state")["channels"][0]["keys"]
     secs = DUR + 5
-    main = run(encoder([f"-f", "mpegts", f"srt://127.0.0.1:8890?streamid=publish:evento/main:verneta:{keys['main']}&pkt_size=1316"], "main", FAULT_AT, secs))
+    if CASE in ("sinaudio", "sinvideo"):     # emisor sano -> relé que deja de enviar solo el audio (o solo el vídeo)
+        enc_p = subprocess.Popen(encoder(["-f", "mpegts", "pipe:1"], "main", None, secs), start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL); procs.append(enc_p)
+        main = run(["python3", os.path.join(HERE, "relay.py"), f"rtmp://127.0.0.1:1935/evento/main?user=verneta&pass={keys['main']}", "audio" if CASE == "sinaudio" else "video", str(FAULT_AT)], stdin=enc_p.stdout)
+    else:
+        main = run(encoder([f"-f", "mpegts", f"srt://127.0.0.1:8890?streamid=publish:evento/main:verneta:{keys['main']}&pkt_size=1316"], "main", FAULT_AT, secs))
     run(encoder(["-f", "flv", f"rtmp://127.0.0.1:1935/evento/backup?user=verneta&pass={keys['backup']}"], "backup", FAULT_AT if CASE == "ambas_congeladas" else None, secs))
     start = time.time()
+
+    stall = float(os.getenv("STALL") or ("0.3" if CASE == "cortes" else "3"))
+
+    def staller():                                       # simula una red que se atasca: congela el emisor sin cerrar la conexión
+        time.sleep(max(0, FAULT_AT - (time.time() - start)))
+        while time.time() - start < DUR - 4:
+            os.killpg(main.pid, signal.SIGSTOP); time.sleep(stall); os.killpg(main.pid, signal.SIGCONT)
+            if CASE == "pausa": break
+            time.sleep(4)
+    if CASE in ("pausa", "cortes"): threading.Thread(target=staller, daemon=True).start()
 
     # ----- espectador: lee `program` y mide cuánto tiempo se queda la imagen sin cambiar -----
     import av

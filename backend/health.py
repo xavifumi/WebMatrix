@@ -175,7 +175,5 @@ class Health:
                 reasons.append(f"fps bajos ({sum(fp[-6:]) / 6:.0f})"); sev = max(sev, 1)
         if len(gops) >= 5 and statistics.median(gops[:-1]) > 0 and abs(gops[-1] - statistics.median(gops[:-1])) / statistics.median(gops[:-1]) > 0.5:
             reasons.append("GOP irregular"); sev = max(sev, 1)
-        if self.had_audio and self.last_audio is not None and now - self.last_audio > 3:
-            reasons.append("sin audio"); sev = max(sev, 1)
         return {"sev": sev, "reasons": reasons, "fps": round(fps, 1), "gop": gop, "mbps": round(mbps, 2),
                 "freeze_s": round(self.freeze_s, 1), "black_s": round(self.black_s, 1), "watching": self.watching}

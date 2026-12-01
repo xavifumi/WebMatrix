@@ -12,7 +12,7 @@ Cambio rápido: de cada fuente se guarda una copia del GOP en curso (desde el ú
 ese GOP de inmediato, sin esperar al siguiente keyframe, de modo que el congelado visible queda limitado al tiempo que
 se tarda en detectar el fallo. Limitaciones: main y backup deben tener los mismos parámetros de codec y resolución.
 """
-import logging, os, threading, time
+import logging, os, queue, threading, time
 from collections import deque
 from fractions import Fraction
 
@@ -29,8 +29,11 @@ def _env(name, default):
     return float(os.getenv(name, default))
 
 
-DEFAULTS = {"dead_after": _env("DEAD_AFTER", 2.0),        # s sin paquetes -> fuente caída
-            "freeze_after": _env("FREEZE_AFTER", 3.0),    # s con la imagen congelada -> fuente fallida
+DEFAULTS = {"dead_after": _env("DEAD_AFTER", 2.0),        # techo (s) del hueco sin paquetes mientras no se conoce la cadencia
+            "gap_floor": _env("GAP_FLOOR", 0.5),          # hueco mínimo (s) para dar el flujo por interrumpido una vez conocida la cadencia
+            "audio_lost_after": _env("AUDIO_LOST_AFTER", 1.5),   # s sin paquetes de audio (con el vídeo llegando) -> audio interrumpido
+            "audio_lost_action": os.getenv("AUDIO_LOST_ACTION", "switch"),   # switch | alert
+            "freeze_after": _env("FREEZE_AFTER", 2.0),    # s con la imagen congelada -> fuente fallida
             "black_after": _env("BLACK_AFTER", 2.0),      # s en negro -> aviso
             "return_stable": _env("RETURN_STABLE", 10.0), # s de main sana antes de volver a ella
             "min_gap": _env("MIN_GAP", 10.0),             # s mínimos entre cambios voluntarios
@@ -38,19 +41,66 @@ DEFAULTS = {"dead_after": _env("DEAD_AFTER", 2.0),        # s sin paquetes -> fu
 
 
 class Source(threading.Thread):
+    """Lector de una entrada. Un hilo lee y anota la hora de llegada de cada paquete sin esperar a nadie; otro hilo los
+    procesa (copia del GOP, análisis, reenvío). Así un bloqueo al escribir `program` no se confunde con una entrada caída."""
+
     def __init__(self, prog, role):
         super().__init__(daemon=True, name=f"src-{prog.channel}-{role}")
         self.prog, self.role = prog, role
         self.url = f"{prog.rtmp}/{prog.channel}/{role}?user=verneta&pass={prog.key}"
-        self.last_pkt = 0.0
-        self.alive_since = 0.0
         self.streams = {}
         self.bl, self.buf = threading.Lock(), []       # GOP en curso: (tipo, bytes, pts, dts, time_base, es_keyframe)
         self.health = Health(prog.cfg)
+        self.q = queue.SimpleQueue()
         self.stop_ev = threading.Event()
+        self.worker = threading.Thread(target=self._work, daemon=True, name=f"srcw-{prog.channel}-{role}")
+        self.reset_flow()
+
+    def reset_flow(self):
+        self.closed = True                             # hasta que llegue el primer paquete (o si el emisor cierra)
+        self.last_pkt = self.last_v = self.last_a = self.first_pkt = 0.0
+        self.iv_any, self.iv_v, self.iv_a = deque(maxlen=200), deque(maxlen=200), deque(maxlen=200)
+        self.has_v = self.has_a = False
+
+    def _stamp(self, pkt, now):
+        if not self.first_pkt:
+            self.first_pkt = now
+        if self.last_pkt:
+            self.iv_any.append(now - self.last_pkt)
+        self.last_pkt = now
+        if pkt.stream.type == "video":
+            if self.last_v:
+                self.iv_v.append(now - self.last_v)
+            self.last_v = now
+        else:
+            if self.last_a:
+                self.iv_a.append(now - self.last_a)
+            self.last_a = now
+        self.closed = False
+
+    def _thr(self, iv, floor, k=4.0):
+        """Hueco máximo tolerado: k veces el jitter habitual (p99) o 10 veces la cadencia, nunca menos de `floor`."""
+        ceil = self.prog.cfg["dead_after"]
+        if len(iv) < 30:
+            return ceil                                # aún no se conoce la cadencia: se usa el techo
+        v = sorted(iv)
+        return min(ceil, max(floor, k * v[max(0, int(len(v) * 0.99) - 1)], 10 * v[len(v) // 2]))
 
     def alive(self, now=None):
-        return ((now or time.time()) - self.last_pkt) < self.prog.cfg["dead_after"]
+        now = now or time.time()
+        return (not self.closed) and (now - self.last_pkt) < self._thr(self.iv_any, self.prog.cfg["gap_floor"])
+
+    def flow(self, now):
+        """(viva, motivos, gravedad): interrupciones de vídeo o de audio por separado, mirando su propia cadencia."""
+        if not self.alive(now):
+            return False, ["sin paquetes"], 2
+        cfg, reasons, sev = self.prog.cfg, [], 0
+        a_fresh = self.has_a and self.last_a and now - self.last_a < 0.3       # el audio sigue llegando: la red está bien
+        if self.has_v and now - (self.last_v or self.first_pkt) > self._thr(self.iv_v, cfg["gap_floor"], 2.5 if a_fresh else 4.0):
+            reasons.append("vídeo interrumpido"); sev = 2                       # llega el audio pero no el vídeo
+        if self.has_a and now - (self.last_a or self.first_pkt) > max(self._thr(self.iv_a, cfg["gap_floor"]), cfg["audio_lost_after"]):
+            reasons.append("audio interrumpido"); sev = max(sev, 2 if cfg["audio_lost_action"] == "switch" else 1)
+        return True, reasons, sev
 
     def buffer(self, pkt, kind):
         key = kind == "video" and pkt.is_keyframe
@@ -61,7 +111,16 @@ class Source(threading.Thread):
             elif self.buf and len(self.buf) < 3000:
                 self.buf.append(item)
 
+    def _work(self):
+        while not self.stop_ev.is_set():
+            try:
+                pkt = self.q.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            self.prog.on_packet(self, pkt)
+
     def run(self):
+        self.worker.start()
         while not self.stop_ev.is_set():
             c = None
             try:
@@ -70,22 +129,25 @@ class Source(threading.Thread):
                 with self.bl:
                     self.buf = []
                 self.health = Health(self.prog.cfg)
-                if "video" in self.streams:
+                self.reset_flow()
+                self.has_v, self.has_a = "video" in self.streams, "audio" in self.streams
+                if self.has_v:
                     self.streams["video"].codec_context.skip_frame = "NONKEY"
                 for pkt in c.demux(*self.streams.values()):
                     if self.stop_ev.is_set():
                         break
                     if pkt.dts is None:
                         continue
-                    self.prog.on_packet(self, pkt)
+                    self._stamp(pkt, time.time())
+                    self.q.put(pkt)
             except Exception as e:
                 log.debug("%s: %s", self.url, e)
             finally:
                 if c:
                     try: c.close()
                     except Exception: pass
-            self.alive_since = 0.0
-            self.stop_ev.wait(2.0)
+            self.closed = True                         # el emisor cerró o la ruta desapareció: caída al instante
+            self.stop_ev.wait(1.0)
 
 
 class Program:
@@ -134,7 +196,8 @@ class Program:
     def _open_out(self, src):
         if not src.streams.get("video"):
             return
-        out = av.open(self.pub_url, "w", format="flv")
+        # max_interleave_delta acotado: si una fuente deja de enviar audio (o vídeo), el multiplexor no retiene la otra pista esperándola
+        out = av.open(self.pub_url, "w", format="flv", container_options={"max_interleave_delta": "200000"})
         self.out_streams = {k: out.add_stream_from_template(s) for k, s in src.streams.items()}
         self.out, self.out_ok = out, True
 
@@ -142,9 +205,6 @@ class Program:
     def on_packet(self, src, pkt):
         now = time.time()
         kind = pkt.stream.type
-        if not src.alive(now) or src.alive_since == 0.0:
-            src.alive_since = now
-        src.last_pkt = now
         src.buffer(pkt, kind)                              # copia del GOP (antes de que el reenvío consuma el paquete)
         try:
             src.health.feed(pkt, kind, src, now)           # análisis de salud, fuera del bloqueo del motor
@@ -208,7 +268,7 @@ class Program:
     # ---------- decisión ----------
     def _loop(self):
         while not self.stop_ev.is_set():
-            time.sleep(0.1)
+            time.sleep(0.05)
             try:
                 with self.lock: self._decide(time.time())
             except Exception as e:
@@ -219,8 +279,11 @@ class Program:
     def _health(self, role, now):
         s = self.sources[role]
         h = s.health.status(now)
-        if not s.alive(now):
+        alive, reasons, sev = s.flow(now)
+        if not alive:
             return {**h, "sev": 2, "reasons": ["sin paquetes"]}
+        if reasons:
+            return {**h, "sev": max(h["sev"], sev), "reasons": reasons + h["reasons"]}
         return h
 
     def _decide(self, now):

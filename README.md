@@ -55,9 +55,11 @@ cuando el hueco supera varias veces ese jitter, con un mínimo de 0,5 s (`GAP_FL
 | Bitrate bajo, fps bajos, GOP irregular, silencio | Degradada: solo avisa | — |
 | Microcortes de 0,3 s repetidos | No cambia | — |
 
-La imagen congelada se detecta en dos etapas para no gastar CPU: en funcionamiento normal solo se miran los keyframes (con dos iguales
-seguidos, o fotogramas P diminutos durante 1 s, se pasa a mirar todos los fotogramas). Medido: un 5 % de un núcleo con dos fuentes de 720p
-y un 9 % mientras hay una congelación. El panel muestra fps y GOP de la señal activa y el motivo de cada aviso.
+La imagen congelada se detecta decodificando todo el vídeo de cada entrada (`FREEZE_MODE=always`, por defecto), lo que funciona con cualquier
+encoder, incluido el bitrate constante de OBS, que no encoge los fotogramas cuando la imagen se queda quieta. Coste medido: ~13 % de un núcleo
+con dos fuentes de 720p30 (~25 % a 1080p). Con `FREEZE_MODE=smart` solo se mira todo el vídeo cuando hay indicios (~5 %), pero con bitrate
+constante y keyframes largos puede tardar decenas de segundos. El panel muestra fps y GOP de la señal activa, el motivo de cada aviso y
+consejos sobre el encoder.
 
 Límites: una escena legítimamente estática (una diapositiva fija) se interpreta como congelación; por eso solo se cambia si la otra entrada
 está sana. Bajar `GAP_FLOOR` o `FREEZE_AFTER` acelera la reacción a costa de más falsos cambios con redes con jitter. Probado con señales
@@ -80,6 +82,21 @@ ver la línea de tiempo del día (pulsa para saltar, arrastra para elegir un fra
 **recortar**: modo *Rápido* (sin reencodar; el corte se ajusta al keyframe, hasta 2 s) o *Preciso* (reencoda, al fotograma).
 Los fragmentos aparecen en «Exportaciones». Las grabaciones se borran a los 14 días (`RETENTION_DAYS`, 0 = nunca).
 La reproducción de una grabación en curso solo incluye lo ya guardado.
+
+## Ajustes recomendados en OBS
+
+Ajustes → Salida → Modo avanzado → Emisión:
+
+- **Codificador:** x264, NVENC H.264 o QuickSync H.264. **Evita H.265/HEVC y AV1**: el navegador no puede mostrarlos en el preview (la señal, las
+  salidas y la grabación sí funcionan).
+- **Control de tasa:** CBR, con el bitrate que admita tu red.
+- **Intervalo de keyframes: 2 s** (el valor 0 = automático puede ser de 8-10 s). Con keyframes largos, `program` y el preview tardan hasta ese tiempo
+  en aparecer y los cambios de fuente se notan más.
+- **Fotogramas B: 0** y perfil Main o High. WebRTC no maneja bien los fotogramas B y el preview puede entrecortarse.
+- **Audio:** AAC a 48 kHz.
+- Usa los mismos ajustes de resolución, fps y codec en main y backup.
+
+El panel avisa en la señal activa cuando detecta keyframes largos, fotogramas B o H.265.
 
 ## Audio
 
@@ -113,12 +130,17 @@ Sirve el panel tras HTTPS (proxy inverso) si sale de tu red local. No publiques 
 1. Crea un archivo `.env` junto al `docker-compose.yml` (hay un ejemplo en `.env.example`) con `PUBLIC_HOST=` y la IP del servidor, y ejecuta `docker compose up -d`.
    Con eso las URLs del panel usan esa IP y el preview funciona desde otros equipos.
 2. Sin `.env`, abre el panel con la IP (`http://IP:8080`) en vez de `localhost`, o escribe la IP en el campo «Dirección del servidor» de **Datos de entrada**.
-3. Abre en el cortafuegos del servidor los puertos **1935/TCP** (RTMP), **8890/UDP** (SRT), **8889/TCP** y **8189/UDP** (preview).
+3. Abre en el cortafuegos del servidor los puertos **1935/TCP** (RTMP), **8890/UDP** (SRT), **8889/TCP** y **8189 UDP y TCP** (preview; el TCP es un respaldo si el UDP está bloqueado).
 4. Si no llega nada, mira `docker compose logs -f mediamtx app`: sin líneas de conexión es la red o el cortafuegos; con errores de
    autenticación es la clave.
 
 ## Problemas frecuentes
 
+- **«Preview interrumpido» o el vídeo no aparece:** el panel indica el motivo bajo el vídeo. Si dice «ICE», revisa los puertos 8189 UDP y TCP, `PUBLIC_HOST`
+  y, en navegadores como Brave, la política WebRTC (Ajustes → Privacidad → «Política de gestión de IP de WebRTC»: «Predeterminada»). Prueba también con
+  otro navegador. Si el códec es H.265, cambia a H.264 en el encoder. Si hay conexión pero no imagen, pon los fotogramas B a 0.
+- **El preview tarda en salir:** hasta un keyframe del encoder (2 s con el ajuste recomendado, ~8 s con el automático de OBS).
+- **Diagnóstico de la librería de vídeo:** con `AV_LOG=info` (o `verbose`) en el entorno del servicio, el registro del contenedor incluye los mensajes internos.
 - **La interfaz no refleja los cambios tras actualizar:** reconstruye la imagen (`docker compose up -d --build`; el panel va
   dentro de la imagen) y recarga con Ctrl+F5. La versión del panel aparece en la barra superior; si no coincide con la del
   servidor, el navegador tiene una copia antigua y lo avisa.

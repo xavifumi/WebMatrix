@@ -223,6 +223,19 @@ def build_alerts(chans, disk):
     return sorted(al, key=lambda a: a["level"] != "bad")
 
 
+def input_hints(video, ph):
+    """Ajustes del encoder que suelen dar problemas con el preview o con los cambios de fuente."""
+    out = []
+    if video and str(video.get("codec", "")).upper() in ("H265", "HEVC"):
+        out.append("Códec H265: el navegador no puede mostrarlo por WebRTC. La señal, las salidas y la grabación funcionan; para ver el preview emite en H264.")
+    gop = ph.get("gop")
+    if gop and gop > 4.5:
+        out.append(f"Keyframes cada {gop:.0f} s: el programa y el preview tardan hasta ese tiempo en aparecer y los cambios de fuente se notan más. Usa 2 s.")
+    if ph.get("bframes"):
+        out.append("El encoder usa fotogramas B: WebRTC no los maneja bien y el preview puede entrecortarse. En OBS pon B-frames a 0.")
+    return out
+
+
 def prog_view(ch):
     r = rt.get(f"{ch}/program")
     p = programs.get(ch)
@@ -342,7 +355,8 @@ async def sample(c):
                                 "since": r["since"], "mbps": r["hist"][-1] if r["hist"] else 0, "hist": list(r["hist"]),
                                 "video": r["video"], "audio": r["audio"], "readers": r["readers"], "errors": r["errors"],
                                 "srt": r["srt"], "health": h, "reason": why, "fps": ph.get("fps"), "gop": ph.get("gop"),
-                                "freeze_s": ph.get("freeze_s", 0), "black_s": ph.get("black_s", 0)}
+                                "freeze_s": ph.get("freeze_s", 0), "black_s": ph.get("black_s", 0),
+                                "hints": input_hints(r["video"], ph)}
             else:
                 inputs[role] = {"role": role, "path": name, "configured": True, "online": False,
                                 "hist": list(r["hist"]) if r else [], "health": "down", "reason": "sin señal"}
@@ -416,9 +430,11 @@ async def lifespan(_):
     recordings.stop_all()
     for p in programs.values():
         p.stop()
+    for p in programs.values():
+        p.wait_stopped(2.0)
 
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 app = FastAPI(lifespan=lifespan)
 
 

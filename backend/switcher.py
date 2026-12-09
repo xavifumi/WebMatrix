@@ -22,6 +22,8 @@ from health import Health
 
 log = logging.getLogger("switcher")
 logging.basicConfig(level=logging.INFO)
+if os.getenv("AV_LOG"):                       # AV_LOG=info|verbose|debug: registro interno de la librería de vídeo (diagnóstico)
+    av.logging.set_level(getattr(av.logging, os.environ["AV_LOG"].upper(), av.logging.INFO))
 US = Fraction(1, 1_000_000)
 
 
@@ -30,6 +32,7 @@ def _env(name, default):
 
 
 DEFAULTS = {"dead_after": _env("DEAD_AFTER", 2.0),        # techo (s) del hueco sin paquetes mientras no se conoce la cadencia
+            "freeze_mode": os.getenv("FREEZE_MODE", "always"),   # always: decodifica todo el vídeo (fiable con cualquier encoder) | smart: solo si hay indicios | off
             "gap_floor": _env("GAP_FLOOR", 0.5),          # hueco mínimo (s) para dar el flujo por interrumpido una vez conocida la cadencia
             "audio_lost_after": _env("AUDIO_LOST_AFTER", 1.5),   # s sin paquetes de audio (con el vídeo llegando) -> audio interrumpido
             "audio_lost_action": os.getenv("AUDIO_LOST_ACTION", "switch"),   # switch | alert
@@ -38,6 +41,16 @@ DEFAULTS = {"dead_after": _env("DEAD_AFTER", 2.0),        # techo (s) del hueco 
             "return_stable": _env("RETURN_STABLE", 10.0), # s de main sana antes de volver a ella
             "min_gap": _env("MIN_GAP", 10.0),             # s mínimos entre cambios voluntarios
             "max_per_min": int(_env("MAX_PER_MIN", 3))}   # cambios voluntarios por minuto
+
+
+def _missing_params(streams):
+    """Texto con lo que falta si las pistas aún no tienen los parámetros necesarios para publicarlas; vacío si están completas."""
+    v, a = streams.get("video"), streams.get("audio")
+    if v is not None and not (v.codec_context.width and v.codec_context.height):
+        return "vídeo (resolución)"
+    if a is not None and not a.codec_context.sample_rate:
+        return "audio (frecuencia)"
+    return ""
 
 
 class Source(threading.Thread):
@@ -124,8 +137,13 @@ class Source(threading.Thread):
         while not self.stop_ev.is_set():
             c = None
             try:
-                c = av.open(self.url, timeout=(5.0, 5.0))
+                # Sondeo largo: con keyframes espaciados (OBS manda uno cada ~8 s) la resolución del vídeo no se conoce hasta que llega
+                # el siguiente; así la conexión espera a ese keyframe en lugar de rendirse antes.
+                c = av.open(self.url, options={"probesize": "32000000", "analyzeduration": "20000000"}, timeout=(25.0, 8.0))
                 self.streams = {s.type: s for s in c.streams if s.type in ("video", "audio")}
+                missing = _missing_params(self.streams)
+                if missing:     # p. ej. OBS con keyframes cada 8 s: hasta el siguiente keyframe no se conoce la resolución del vídeo
+                    raise RuntimeError("aún sin parámetros de " + missing)
                 with self.bl:
                     self.buf = []
                 self.health = Health(self.prog.cfg)
@@ -181,6 +199,12 @@ class Program:
         self.stop_ev.set()
         for s in self.sources.values(): s.stop_ev.set()
 
+    def wait_stopped(self, timeout=2.0):
+        """Espera (con tope) a que terminen los hilos tras stop(): evita cerrar el proceso con la librería de vídeo en uso."""
+        end = time.time() + timeout
+        for t in [self.thread] + [x for s in self.sources.values() for x in (s, s.worker)]:
+            t.join(max(0.0, end - time.time()))
+
     def set_mode(self, mode, locked):
         # Sin cerrojo: lo llama el hilo principal de la API, que nunca debe esperar al motor (ver nota en status()).
         self.mode, self.locked = mode, bool(locked)
@@ -196,6 +220,9 @@ class Program:
     def _open_out(self, src):
         if not src.streams.get("video"):
             return
+        missing = _missing_params(src.streams)
+        if missing:
+            raise RuntimeError("la entrada aún no tiene parámetros de " + missing)
         # max_interleave_delta acotado: si una fuente deja de enviar audio (o vídeo), el multiplexor no retiene la otra pista esperándola
         out = av.open(self.pub_url, "w", format="flv", container_options={"max_interleave_delta": "200000"})
         self.out_streams = {k: out.add_stream_from_template(s) for k, s in src.streams.items()}
@@ -262,7 +289,8 @@ class Program:
         try:
             self.out.mux(pkt)
         except Exception as e:
-            log.warning("%s: fallo escribiendo program: %s", self.channel, e)
+            log.warning("%s: fallo escribiendo program (%s dts=%s pts=%s antes=%s key=%s): %s", self.channel, kind, o_dts, max(o_pts, o_dts), last,
+                        getattr(pkt, "is_keyframe", None), e)
             self._close_out(); self.active = None; self.need_base = {}
 
     # ---------- decisión ----------

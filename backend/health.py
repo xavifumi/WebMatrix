@@ -33,8 +33,10 @@ class Health:
         self.b_start = None; self.b_bytes = self.b_frames = self.b_psum = self.b_pn = 0
         self.br, self.fp, self.ps = deque(maxlen=60), deque(maxlen=60), deque(maxlen=60)    # 30 s de historia
         self.gops = deque(maxlen=8); self.last_key_t = None
+        self.reorder = deque(maxlen=90)      # ¿el pts va por delante del dts? (síntoma de fotogramas B)
         self.last_audio = None; self.had_audio = False
         self.watching = False; self.prev_th = None; self.calm_since_t = None
+        self.permanent = False; self.nframe = 0     # permanent: modo «observación» continuo (freeze_mode=always)
         self.kf_prev = None; self.kf_prev_t = None; self.tiny_since_t = None; self.tiny_n = 0
         self.last_change_t = None; self.latest_t = None; self.black_t = None
         self.freeze_s = self.black_s = 0.0
@@ -47,6 +49,8 @@ class Health:
         if kind == "video":
             self.b_frames += 1
             t = float(pkt.dts * pkt.time_base)
+            if pkt.pts is not None:
+                self.reorder.append(float((pkt.pts - pkt.dts) * pkt.time_base) > 0.02)
             if pkt.is_keyframe:
                 if self.last_key_t is not None and 0.1 < t - self.last_key_t < 30:
                     self.gops.append(t - self.last_key_t)
@@ -61,7 +65,16 @@ class Health:
 
     # ---------- vídeo ----------
     def _video(self, pkt, t, src):
+        mode = self.cfg.get("freeze_mode", "always")
+        if mode == "off":
+            return
         ctx = src.streams["video"].codec_context
+        if mode == "always" and not self.watching and pkt.is_keyframe:
+            try: ctx.skip_loop_filter = "ALL"          # decodificación más barata: para comparar miniaturas no hace falta el filtro de bloques
+            except Exception: pass
+            self.permanent = True
+            self._enter_watch(src, None)               # a partir del primer keyframe se decodifican todos los fotogramas
+            return                                     # el keyframe actual ya se ha decodificado al reproducir el GOP guardado
         if self.watching:
             self._decode(ctx, pkt)
         elif pkt.is_keyframe:
@@ -82,6 +95,9 @@ class Health:
         out = []
         try:
             for fr in ctx.decode(pkt):
+                self.nframe += 1
+                if self.permanent and not collect and self.nframe % 2:     # se decodifican todos, pero se comparan solo la mitad (ahorra CPU)
+                    continue
                 th, ft = thumb(fr), fr.time if fr.time is not None else (self.latest_t or 0.0)
                 if collect:
                     out.append((th, ft))
@@ -105,7 +121,7 @@ class Health:
         self.freeze_s = 0.0 if self.black_t is not None else (max(0.0, ft - self.last_change_t) if self.last_change_t is not None else 0.0)
         if self.freeze_s < 0.5:                      # imagen en movimiento: ¿se sostiene 2 s? -> salir del modo observación
             self.calm_since_t = self.calm_since_t if self.calm_since_t is not None else ft
-            if ft - self.calm_since_t >= 2.0:
+            if ft - self.calm_since_t >= 2.0 and not self.permanent:
                 self.watching = False
         else:
             self.calm_since_t = None
@@ -176,4 +192,5 @@ class Health:
         if len(gops) >= 5 and statistics.median(gops[:-1]) > 0 and abs(gops[-1] - statistics.median(gops[:-1])) / statistics.median(gops[:-1]) > 0.5:
             reasons.append("GOP irregular"); sev = max(sev, 1)
         return {"sev": sev, "reasons": reasons, "fps": round(fps, 1), "gop": gop, "mbps": round(mbps, 2),
-                "freeze_s": round(self.freeze_s, 1), "black_s": round(self.black_s, 1), "watching": self.watching}
+                "freeze_s": round(self.freeze_s, 1), "black_s": round(self.black_s, 1), "watching": self.watching,
+                "bframes": sum(self.reorder) >= 3}

@@ -239,6 +239,7 @@ pre{background:var(--sf2);padding:12px;border-radius:8px;overflow:auto;margin:8p
 <div class="kpi" id="kpi"></div>
 <svg id="chart" viewBox="0 0 300 100" role="img" aria-label="Bitrate de entrada, últimos 5 minutos" style="width:100%;height:auto;background:var(--sf2);border-radius:8px"></svg>
 <div class="row mu" style="margin-top:8px;gap:20px"><span><span class="dot" style="background:var(--ac)"></span> Main</span><span><span class="dot a"></span> Backup</span><span class="sp"></span><span id="cmax"></span></div>
+<ul id="hints" style="margin-top:12px"></ul>
 </section>
 </div>
 <section class="pn" id="outs">
@@ -286,7 +287,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const nf = (x, d = 1) => Number(x).toLocaleString('es-ES', {minimumFractionDigits: d, maximumFractionDigits: d});
 const bytes = b => b >= 1e9 ? nf(b / 1e9, 2) + ' GB' : b >= 1e6 ? nf(b / 1e6, 1) + ' MB' : nf(b / 1e3, 0) + ' KB';
 const dur = s => { s = Math.max(0, Math.floor(s)); const p = n => String(n).padStart(2, '0'); return `${p(Math.floor(s / 3600))}:${p(Math.floor(s % 3600 / 60))}:${p(s % 60)}`; };
-const UI_VERSION = '0.4.0';
+const UI_VERSION = '0.4.1';
 const LAB = {main: 'Main', backup: 'Backup'};
 const host = () => { let v = ''; try { v = localStorage.getItem('vn_host') || ''; } catch (_) {} return v || (S && S.public.host) || location.hostname; };
 let S = null, sel = null, connKey = null;
@@ -383,7 +384,11 @@ function render() {
   const ck = c.name + host() + fmt + JSON.stringify(c.keys);
   if (connKey !== ck) { connKey = ck; $('#conn').innerHTML = connHtml(c); }
   $('#vtag').textContent = pr.online ? 'PREVIEW · PROGRAMA' : 'PREVIEW';
-  startPreview(pr.online ? pr.path : null);
+  const vc = act && act.video && act.video.codec;
+  startPreview(pr.online ? pr.path : null, {
+    wait: !pr.online && (ins.main.online || ins.backup.online) ? `Señal recibida: esperando el primer keyframe del encoder${act && act.gop ? ` (envía uno cada ${nf(act.gop, 0)} s)` : ''}…` : '',
+    unsupported: pr.online && vc && /265|HEVC/i.test(vc) ? 'El navegador no puede mostrar H265 por WebRTC. La señal, las salidas y la grabación funcionan; para ver el preview emite en H264.' : ''});
+  $('#hints').innerHTML = ((act && act.hints) || []).map(h => `<li class="al"><span class="dot a"></span><span>${esc(h)}</span></li>`).join('');
   renderOutputs(c);
   renderRecStrip(c);
 
@@ -413,24 +418,37 @@ function stopPreview() {
   pv.pc = null; pv.key = null; $('#vid').srcObject = null;
 }
 
-async function startPreview(path) {
-  if (pv.key === path && (pv.pc || !path)) return;
-  if (path && Date.now() < pv.retryAt) return;
+async function startPreview(path, info = {}) {
+  const msg = $('#vmsg');
+  if (!path) { if (pv.pc || pv.key) stopPreview(); msg.textContent = info.wait || 'Sin señal'; return; }
+  if (info.unsupported) { if (pv.pc) stopPreview(); pv.key = null; msg.textContent = info.unsupported; return; }   // no se intenta WebRTC con un códec que el navegador no soporta
+  if (pv.key === path && pv.pc) return;
+  if (Date.now() < pv.retryAt) return;
   stopPreview(); pv.key = path;
-  if (!path) { $('#vmsg').textContent = 'Sin señal'; return; }
-  $('#vmsg').textContent = 'Conectando preview…';
+  msg.textContent = 'Conectando preview…';
   const pc = new RTCPeerConnection(); pv.pc = pc;
-  const fail = m => { if (pv.pc === pc) { stopPreview(); pv.retryAt = Date.now() + 4000; $('#vmsg').textContent = m; } };
+  const timers = [];
+  const fail = m => { if (pv.pc === pc) { timers.forEach(clearTimeout); stopPreview(); pv.retryAt = Date.now() + 4000; msg.textContent = m; console.warn('preview:', m, 'ice=' + pc.iceConnectionState); } };
   pc.addTransceiver('video', {direction: 'recvonly'}); pc.addTransceiver('audio', {direction: 'recvonly'});
-  pc.ontrack = e => { $('#vid').srcObject = e.streams[0]; $('#vmsg').textContent = ''; };
-  pc.onconnectionstatechange = () => { if (['failed', 'disconnected', 'closed'].includes(pc.connectionState)) fail('Preview interrumpido, reintentando…'); };
+  pc.ontrack = e => {
+    $('#vid').srcObject = e.streams[0]; msg.textContent = 'Recibiendo vídeo…';
+    timers.push(setTimeout(() => { if (pv.pc === pc && $('#vid').readyState < 2) msg.textContent = 'Hay conexión pero no llega imagen. Suele ser un códec o unos fotogramas B que el navegador no admite por WebRTC (en OBS: H264 y B-frames a 0).'; }, 8000));
+  };
+  $('#vid').onloadeddata = () => { if (pv.pc === pc) msg.textContent = ''; };
+  pc.onconnectionstatechange = () => {
+    const st = pc.connectionState;
+    if (st === 'failed') fail('No se pudo establecer la conexión de vídeo (ICE). Revisa los puertos 8189 UDP/TCP, PUBLIC_HOST y los ajustes WebRTC del navegador. Reintentando…');
+    else if (st === 'closed') fail('El preview se cerró, reintentando…');
+    else if (st === 'disconnected') timers.push(setTimeout(() => { if (pv.pc === pc && pc.connectionState !== 'connected') fail('Se perdió la conexión del preview, reintentando…'); }, 4000));   // a menudo se recupera sola
+  };
   try {
     await pc.setLocalDescription(await pc.createOffer());
     await new Promise(res => { if (pc.iceGatheringState === 'complete') return res(); pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && res(); setTimeout(res, 2000); });
     const tk = (await (await fetch('/api/preview-token?path=' + encodeURIComponent(path))).json()).token;
     const r = await fetch(`${location.protocol}//${location.hostname}:${S.public.webrtc}/${path}/whep`, {method: 'POST', headers: {'Content-Type': 'application/sdp', 'Authorization': 'Bearer ' + tk}, body: pc.localDescription.sdp});
-    if (!r.ok) throw new Error('WHEP ' + r.status);
+    if (!r.ok) throw new Error(r.status === 404 ? 'el programa aún no está disponible' : 'WHEP ' + r.status);
     await pc.setRemoteDescription({type: 'answer', sdp: await r.text()});
+    timers.push(setTimeout(() => { if (pv.pc === pc && !['connected', 'completed'].includes(pc.iceConnectionState) && !$('#vid').srcObject) fail('La conexión de vídeo no se completa (ICE: ' + pc.iceConnectionState + '). Revisa los puertos 8189 UDP/TCP y PUBLIC_HOST.'); }, 10000));
   } catch (err) { fail('Preview no disponible (' + err.message + ')'); }
 }
 

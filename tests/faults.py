@@ -11,7 +11,7 @@ import http.cookiejar, json, os, signal, subprocess, sys, threading, time, urlli
 
 CASE = sys.argv[1] if len(sys.argv) > 1 else "sano"
 DUR = float(sys.argv[2]) if len(sys.argv) > 2 else 45
-FAULT_AT = 14                                           # s tras arrancar los emisores
+FAULT_AT = float(os.getenv("FAULT_AT", 14))           # s tras arrancar los emisores (con keyframes de 8 s hay que dar más margen)
 HERE = os.path.dirname(os.path.abspath(__file__))
 BACKEND = os.getenv("BACKEND_DIR", os.path.join(HERE, "..", "backend"))
 MTX, MTX_CFG = os.getenv("MEDIAMTX_BIN", "./mediamtx"), os.getenv("MEDIAMTX_CFG", "t4.yml")
@@ -54,6 +54,10 @@ def video_args(fault_t, kind):
 def encoder(url_fmt, kind, fault_t, secs):
     ins, filt = video_args(fault_t, kind)
     enc = ["-c:v", "libx264", "-preset", "veryfast", "-b:v", "1500k", "-g", "50", "-pix_fmt", "yuv420p", "-ac", "2", "-ar", "48000", "-c:a", "aac", "-b:a", "96k"]
+    if os.getenv("OBSLIKE"):    # ajustes típicos de OBS: bitrate constante (CBR), keyframes cada ~8 s, fotogramas B y perfil High
+        enc = ["-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-b:v", "3000k", "-minrate", "3000k", "-maxrate", "3000k", "-bufsize", "6000k",
+               "-x264-params", "nal-hrd=cbr:force-cfr=1", "-g", "250", "-keyint_min", "250", "-bf", "2", "-r", "30", "-pix_fmt", "yuv420p",
+               "-ac", "2", "-ar", "48000", "-c:a", "aac", "-b:a", "160k"]
     return ["ffmpeg", "-loglevel", "error", "-re"] + ins + filt + enc + ["-t", str(secs)] + url_fmt
 
 
@@ -107,13 +111,13 @@ try:
                     view["frames"].append(now); ref = th
                 if now - start > DUR: break
         except Exception as e: view["err"] = str(e)
-    threading.Thread(target=viewer, daemon=True).start()
+    if not os.getenv("NOVIEWER"): threading.Thread(target=viewer, daemon=True).start()      # NOVIEWER=1: sin espectador (menos CPU)
 
     be = procs[1].pid                                   # proceso del backend (uvicorn)
     def cpu_ticks():
         f = open(f"/proc/{be}/stat").read().rsplit(")", 1)[1].split(); return int(f[11]) + int(f[12])
     cpu_marks = {}
-    states, killed = [], None
+    states, killed, last_inputs = [], None, {}
     while time.time() - start < DUR:
         el = time.time() - start
         for mark in (8, 12, FAULT_AT + 1, DUR - 1):
@@ -121,7 +125,7 @@ try:
         if CASE == "caida" and killed is None and time.time() - start >= FAULT_AT:
             os.killpg(main.pid, signal.SIGKILL); killed = time.time()
         try:
-            st = api("/api/state"); c = st["channels"][0]; pr = c["program"]
+            st = api("/api/state"); c = st["channels"][0]; pr = c["program"]; last_inputs = c["inputs"]
             states.append((time.time(), pr.get("active"), c["inputs"]["main"].get("reason"), c["inputs"]["main"].get("health"), c["inputs"]["backup"].get("reason"), [a["text"] for a in st["alerts"] if a["channel"] == "evento"], st["events"]))
         except Exception: pass
         time.sleep(0.25)
@@ -140,11 +144,17 @@ try:
     try:
         print(f"  CPU del backend (2 fuentes 720p + analizador): antes del fallo {pct(8, FAULT_AT + 1 - 1 if (FAULT_AT + 1 - 1) in cpu_marks else 12):.0f} % de un núcleo | tras el fallo {pct(FAULT_AT + 1, DUR - 1):.0f} %")
     except Exception as e: print("  CPU: n/d", e)
-    first = next(((rel(t), r) for t, a, r, h, br, al, ev in states if h in ("warn", "bad") and r), None)
+    first = next(((rel(t), r) for t, a, r, h, br, al, ev in states if h in ("warn", "bad") and r and "sin paquetes" not in r), None)
     if first: print("  primer aviso de la entrada main:", first)
+    if os.getenv("TIMELINE"):          # evolución del estado de las dos entradas (solo cuando cambia)
+        prev = None
+        for t, a, mr, mh, br, al, ev in states:
+            cur = (a, mr, br)
+            if cur != prev: print(f"    t={rel(t):5} activa={a} | main: {mr} | backup: {br}"); prev = cur
     last = states[-1]
     try: print("  avisos del backend:", [l.strip()[:110] for l in open("/tmp/f_backend.log") if "WARNING" in l][:4] or "ninguno")
     except Exception: pass
+    print("  consejos para el encoder (main):", (last_inputs.get("main") or {}).get("hints") or "ninguno", "| fps/GOP:", (last_inputs.get("main") or {}).get("fps"), (last_inputs.get("main") or {}).get("gop"))
     print("  estado final: activa =", last[1], "| main:", last[2], "| backup:", last[4], "| alertas:", last[5])
     print("  eventos:", [e["message"] for e in last[6] if e["channel"] == "evento"][:8])
     if killed: print(f"  (main cortada en t={rel(killed)} s)")

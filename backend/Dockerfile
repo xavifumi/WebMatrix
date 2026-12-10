@@ -5,7 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -r
 ENV PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=6 PIP_NO_CACHE_DIR=1
 RUN pip install fastapi uvicorn httpx
 RUN pip install "av==19.0.2"
-COPY main.py switcher.py outputs.py recordings.py security.py ./
+COPY main.py switcher.py health.py outputs.py recordings.py security.py ./
 COPY static ./static
 EXPOSE 8080
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]

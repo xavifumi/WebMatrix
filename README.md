@@ -29,16 +29,47 @@ Publicar en un canal: SRT `srt://IP:8890?streamid=publish:CANAL/main:verneta:CLA
 
 ## Conmutación main/backup
 
-Cada canal publica `canal/program`. El conmutador funciona **sin reencodar**: cambia de fuente en un keyframe y reescribe
-los tiempos para que `program` nunca se desconecte; así las salidas, el preview y las grabaciones futuras no pierden la conexión.
+Cada canal publica `canal/program`. El conmutador funciona **sin reencodar**: cambia de fuente reescribiendo los tiempos para que
+`program` nunca se desconecte; así las salidas, el preview y las grabaciones no pierden la conexión.
 
-- **Auto:** pasa a backup si la activa no envía paquetes durante 2 s. Vuelve a main tras 10 s estable, con un mínimo de
-  10 s entre cambios voluntarios y un máximo de 3 por minuto.
+- **Auto:** vigila las dos entradas todo el tiempo. Una entrada está **fallida** si su flujo se interrumpe (de las dos pistas, o solo
+  del vídeo, o solo del audio) o si su imagen lleva congelada 2 s; en ese caso se cambia a la otra **solo si la otra no está fallida**.
+  Si las dos fallan, no se cambia. Vuelve a main tras 10 s sin ningún problema, con un mínimo de 10 s entre cambios voluntarios y un
+  máximo de 3 por minuto.
 - **Forzar main / Forzar backup / Lock:** control manual desde la cabecera del canal.
-- Medido en pruebas: un lector conectado a `program` no perdió la conexión al cortar main; el congelado de vídeo fue de
-  unos 2 s (detección + espera al siguiente keyframe), con tiempos continuos.
-- Limitación: main y backup deben tener los mismos parámetros de codec y resolución. La conmutación sin ningún
-  congelado requeriría reencodar (modo A del documento de visión).
+- **Cambio inmediato:** de cada entrada se guarda el último GOP; al cambiar se reproduce al instante, sin esperar al siguiente keyframe.
+
+### Detección de problemas y tiempo de reacción
+
+El análisis es en tiempo real y sin referencia, dentro del propio conmutador (sin procesos extra). Los huecos del flujo no se miden con un
+temporizador fijo: se aprende la cadencia y el jitter de cada pista (fotogramas de vídeo, paquetes de audio) y se da por interrumpida
+cuando el hueco supera varias veces ese jitter, con un mínimo de 0,5 s (`GAP_FLOOR`). Un cierre limpio de la conexión es una caída inmediata.
+
+| Problema | Qué hace | Tiempo medido que ve un espectador de `program` |
+|---|---|---|
+| Entrada sin paquetes (caída, red atascada) | Fallida: cambia | ~0,6 s (antes 2,1 s) |
+| Solo vídeo interrumpido (el audio sigue) | Fallida: cambia | ~1,0 s |
+| Solo audio interrumpido (el vídeo sigue) | Fallida: cambia a los 1,5 s (`AUDIO_LOST_AFTER`; `AUDIO_LOST_ACTION=alert` para que solo avise) | sin parón de imagen |
+| Imagen congelada (`FREEZE_AFTER`, 2 s) | Fallida: cambia | ~2,1 s (antes 3,1 s; con 1,5 s: 1,6 s) |
+| Imagen negra (2 s) | Degradada: solo avisa | — |
+| Bitrate bajo, fps bajos, GOP irregular, silencio | Degradada: solo avisa | — |
+| Microcortes de 0,3 s repetidos | No cambia | — |
+
+La imagen congelada se detecta decodificando todo el vídeo de cada entrada (`FREEZE_MODE=always`, por defecto), lo que funciona con cualquier
+encoder, incluido el bitrate constante de OBS, que no encoge los fotogramas cuando la imagen se queda quieta. Coste medido: ~13 % de un núcleo
+con dos fuentes de 720p30 (~25 % a 1080p). Con `FREEZE_MODE=smart` solo se mira todo el vídeo cuando hay indicios (~5 %), pero con bitrate
+constante y keyframes largos puede tardar decenas de segundos. El panel muestra fps y GOP de la señal activa, el motivo de cada aviso y
+consejos sobre el encoder.
+
+Límites: una escena legítimamente estática (una diapositiva fija) se interpreta como congelación; por eso solo se cambia si la otra entrada
+está sana. Bajar `GAP_FLOOR` o `FREEZE_AFTER` acelera la reacción a costa de más falsos cambios con redes con jitter. Probado con señales
+sintéticas de ffmpeg, no con encoders reales. Main y backup deben tener los mismos parámetros de codec y resolución.
+
+### Pruebas de fallos
+
+`tests/faults.py` arranca MediaMTX, el backend y emisores de ffmpeg, inyecta un fallo en main y mide cuándo cambia el programa y cuánto
+tiempo ve la imagen congelada un espectador: `python3 tests/faults.py sano|congelar|negro|caida|ambas_congeladas|sinvideo|sinaudio|cortes|pausa [segundos]`
+(requiere `mediamtx`, `ffmpeg` y `pip install av fastapi uvicorn httpx`; ver variables al inicio del archivo).
 
 ## Grabación
 
@@ -52,6 +83,21 @@ ver la línea de tiempo del día (pulsa para saltar, arrastra para elegir un fra
 Los fragmentos aparecen en «Exportaciones». Las grabaciones se borran a los 14 días (`RETENTION_DAYS`, 0 = nunca).
 La reproducción de una grabación en curso solo incluye lo ya guardado.
 
+## Ajustes recomendados en OBS
+
+Ajustes → Salida → Modo avanzado → Emisión:
+
+- **Codificador:** x264, NVENC H.264 o QuickSync H.264. **Evita H.265/HEVC y AV1**: el navegador no puede mostrarlos en el preview (la señal, las
+  salidas y la grabación sí funcionan).
+- **Control de tasa:** CBR, con el bitrate que admita tu red.
+- **Intervalo de keyframes: 2 s** (el valor 0 = automático puede ser de 8-10 s). Con keyframes largos, `program` y el preview tardan hasta ese tiempo
+  en aparecer y los cambios de fuente se notan más.
+- **Fotogramas B: 0** y perfil Main o High. WebRTC no maneja bien los fotogramas B y el preview puede entrecortarse.
+- **Audio:** AAC a 48 kHz.
+- Usa los mismos ajustes de resolución, fps y codec en main y backup.
+
+El panel avisa en la señal activa cuando detecta keyframes largos, fotogramas B o H.265.
+
 ## Audio
 
 Un vúmetro por entrada, medido en el servidor con ffmpeg (funciona con AAC). El estado «Correcto», «Muy bajo» o
@@ -60,7 +106,7 @@ entrada pasa a «degradada» y se registra un evento.
 
 ## Qué falta
 
-fps/GOP (ffprobe), HTTPS integrado, avisos externos (Telegram, correo, webhooks), conmutación con reencode (sin ningún congelado),
+pantalla de reserva (slate) cuando fallan las dos entradas, aviso de parámetros incompatibles entre main y backup, reglas de conmutación editables por canal, HTTPS integrado, avisos externos (Telegram, correo, webhooks), conmutación con reencode (sin ningún congelado),
 consumo desglosado por salida y grabación de cada entrada por separado. Ver las fases del documento de visión.
 
 ## Usuarios y seguridad
@@ -84,12 +130,17 @@ Sirve el panel tras HTTPS (proxy inverso) si sale de tu red local. No publiques 
 1. Crea un archivo `.env` junto al `docker-compose.yml` (hay un ejemplo en `.env.example`) con `PUBLIC_HOST=` y la IP del servidor, y ejecuta `docker compose up -d`.
    Con eso las URLs del panel usan esa IP y el preview funciona desde otros equipos.
 2. Sin `.env`, abre el panel con la IP (`http://IP:8080`) en vez de `localhost`, o escribe la IP en el campo «Dirección del servidor» de **Datos de entrada**.
-3. Abre en el cortafuegos del servidor los puertos **1935/TCP** (RTMP), **8890/UDP** (SRT), **8889/TCP** y **8189/UDP** (preview).
+3. Abre en el cortafuegos del servidor los puertos **1935/TCP** (RTMP), **8890/UDP** (SRT), **8889/TCP** y **8189 UDP y TCP** (preview; el TCP es un respaldo si el UDP está bloqueado).
 4. Si no llega nada, mira `docker compose logs -f mediamtx app`: sin líneas de conexión es la red o el cortafuegos; con errores de
    autenticación es la clave.
 
 ## Problemas frecuentes
 
+- **«Preview interrumpido» o el vídeo no aparece:** el panel indica el motivo bajo el vídeo. Si dice «ICE», revisa los puertos 8189 UDP y TCP, `PUBLIC_HOST`
+  y, en navegadores como Brave, la política WebRTC (Ajustes → Privacidad → «Política de gestión de IP de WebRTC»: «Predeterminada»). Prueba también con
+  otro navegador. Si el códec es H.265, cambia a H.264 en el encoder. Si hay conexión pero no imagen, pon los fotogramas B a 0.
+- **El preview tarda en salir:** hasta un keyframe del encoder (2 s con el ajuste recomendado, ~8 s con el automático de OBS).
+- **Diagnóstico de la librería de vídeo:** con `AV_LOG=info` (o `verbose`) en el entorno del servicio, el registro del contenedor incluye los mensajes internos.
 - **La interfaz no refleja los cambios tras actualizar:** reconstruye la imagen (`docker compose up -d --build`; el panel va
   dentro de la imagen) y recarga con Ctrl+F5. La versión del panel aparece en la barra superior; si no coincide con la del
   servidor, el navegador tiene una copia antigua y lo avisa.

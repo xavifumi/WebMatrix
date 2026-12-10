@@ -223,6 +223,19 @@ def build_alerts(chans, disk):
     return sorted(al, key=lambda a: a["level"] != "bad")
 
 
+def input_hints(video, ph):
+    """Ajustes del encoder que suelen dar problemas con el preview o con los cambios de fuente."""
+    out = []
+    if video and str(video.get("codec", "")).upper() in ("H265", "HEVC"):
+        out.append("Códec H265: el navegador no puede mostrarlo por WebRTC. La señal, las salidas y la grabación funcionan; para ver el preview emite en H264.")
+    gop = ph.get("gop")
+    if gop and gop > 4.5:
+        out.append(f"Keyframes cada {gop:.0f} s: el programa y el preview tardan hasta ese tiempo en aparecer y los cambios de fuente se notan más. Usa 2 s.")
+    if ph.get("bframes"):
+        out.append("El encoder usa fotogramas B: WebRTC no los maneja bien y el preview puede entrecortarse. En OBS pon B-frames a 0.")
+    return out
+
+
 def prog_view(ch):
     r = rt.get(f"{ch}/program")
     p = programs.get(ch)
@@ -333,10 +346,17 @@ async def sample(c):
                     r["sil"] = silent >= 5
                     event(ch, "audio", f"Entrada {role}: audio en silencio" if r["sil"] else f"Entrada {role}: audio recuperado")
                 h, why = health(r, silent)
+                ph = ((programs[ch].status().get("health") or {}).get(role) or {}) if ch in programs else {}
+                if ph.get("sev") == 2 and ph.get("reasons"):        # el análisis de vídeo manda: congelada = fallo
+                    h, why = "bad", ph["reasons"][0]
+                elif ph.get("sev") == 1 and ph.get("reasons") and h == "ok":
+                    h, why = "warn", ph["reasons"][0]
                 inputs[role] = {"role": role, "path": name, "configured": True, "online": True, "protocol": r["protocol"],
                                 "since": r["since"], "mbps": r["hist"][-1] if r["hist"] else 0, "hist": list(r["hist"]),
                                 "video": r["video"], "audio": r["audio"], "readers": r["readers"], "errors": r["errors"],
-                                "srt": r["srt"], "health": h, "reason": why}
+                                "srt": r["srt"], "health": h, "reason": why, "fps": ph.get("fps"), "gop": ph.get("gop"),
+                                "freeze_s": ph.get("freeze_s", 0), "black_s": ph.get("black_s", 0),
+                                "hints": input_hints(r["video"], ph)}
             else:
                 inputs[role] = {"role": role, "path": name, "configured": True, "online": False,
                                 "hist": list(r["hist"]) if r else [], "health": "down", "reason": "sin señal"}
@@ -410,9 +430,11 @@ async def lifespan(_):
     recordings.stop_all()
     for p in programs.values():
         p.stop()
+    for p in programs.values():
+        p.wait_stopped(2.0)
 
 
-VERSION = "0.3.1"
+VERSION = "0.4.1"
 app = FastAPI(lifespan=lifespan)
 
 
@@ -469,7 +491,8 @@ def state(request: Request):
         cur = next((s for s in recordings.sessions(name) if s["live"]), None) if recordings.status(name)["state"] != "off" else None
         return {"on": on, "auto": auto, **recordings.status(name),
                 "current": {"start": cur["start"], "duration": cur["duration"], "size": cur["size"]} if cur else None}
-    chans = [{**c, "outputs": outs.get(c["name"], []), "recording": rec_view(c["name"])} for c in view["channels"]]
+    chans = [{**c, "program": {**c["program"], **(programs[c["name"]].status() if c["name"] in programs else {})},   # estado del motor al instante
+              "outputs": outs.get(c["name"], []), "recording": rec_view(c["name"])} for c in view["channels"]]
     me = request.state.user
     if me["role"] != "admin":                   # los secretos solo los ve quien debe: claves de salida solo el admin, de entrada también el operador
         for c in chans:

@@ -13,6 +13,7 @@ db = None
 rec = {}       # canal -> {"task", "st"}
 jobs = {}      # sesión -> {"state", "error"}
 tasks = set()
+conv_pids = {}  # pid de ffmpeg de conversión (remux y exportaciones) -> canal, para el reparto de recursos
 
 
 def init(conn):
@@ -47,6 +48,7 @@ async def _record(ch, read_url, st):
         try:
             proc = await asyncio.create_subprocess_exec(*rec_cmd(ch, read_url), stdout=asyncio.subprocess.PIPE,
                                                         stderr=asyncio.subprocess.PIPE, env={**os.environ, "TZ": "UTC"})
+            st["pid"] = proc.pid
 
             async def read_err():
                 nonlocal err
@@ -204,7 +206,9 @@ async def _remux(s):
         fh.write("".join(f"file '{REC_DIR}/{f}'\n" for f in s["files"]))
     proc = await asyncio.create_subprocess_exec("ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst,
                                                 "-c", "copy", "-movflags", "+faststart", "-f", "mp4", tmp, stderr=asyncio.subprocess.PIPE)
+    conv_pids[proc.pid] = s["channel"]
     _, err = await proc.communicate()
+    conv_pids.pop(proc.pid, None)
     if proc.returncode == 0:
         os.replace(tmp, path); jobs[s["id"]] = {"state": "ready"}
     else:
@@ -247,6 +251,7 @@ async def _export(eid, s, a, b, mode):
         proc = await asyncio.create_subprocess_exec("ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-nostats", "-progress", "pipe:1",
                                                     *cut, "-movflags", "+faststart", f"{EXPORT_DIR}/{out}",
                                                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        conv_pids[proc.pid] = s["channel"]
 
         async def errs():
             return (await proc.stderr.read()).decode(errors="ignore")[-200:]
@@ -257,6 +262,7 @@ async def _export(eid, s, a, b, mode):
             if k == "out_time_us" and v.lstrip("-").isdigit():
                 db.execute("update exports set progress=? where id=?", (min(0.99, max(0, int(v) / 1e6 / dur)), eid)); db.commit()
         await proc.wait()
+        conv_pids.pop(proc.pid, None)
         if proc.returncode != 0:
             raise RuntimeError(await et)
         db.execute("update exports set state='done', progress=1, file=? where id=?", (out, eid))

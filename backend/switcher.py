@@ -65,6 +65,8 @@ class Source(threading.Thread):
         self.bl, self.buf = threading.Lock(), []       # GOP en curso: (tipo, bytes, pts, dts, time_base, es_keyframe)
         self.health = Health(prog.cfg)
         self.q = queue.SimpleQueue()
+        self.cpu_rd = self.cpu_an = 0.0        # CPU (s): hilo lector y análisis de salud, para el reparto de recursos
+        self._c_after = 0.0
         self.stop_ev = threading.Event()
         self.worker = threading.Thread(target=self._work, daemon=True, name=f"srcw-{prog.channel}-{role}")
         self.reset_flow()
@@ -134,6 +136,7 @@ class Source(threading.Thread):
 
     def run(self):
         self.worker.start()
+        self._tc = time.thread_time()
         while not self.stop_ev.is_set():
             c = None
             try:
@@ -158,6 +161,7 @@ class Source(threading.Thread):
                         continue
                     self._stamp(pkt, time.time())
                     self.q.put(pkt)
+                    c = time.thread_time(); self.cpu_rd += c - self._tc; self._tc = c
             except Exception as e:
                 log.debug("%s: %s", self.url, e)
             finally:
@@ -185,6 +189,7 @@ class Program:
         self.last_switch = 0.0
         self.out_ok = False
         self._hs_prev = {}
+        self.cpu_prog = 0.0                    # CPU (s) del conmutador: reenvío a program y decisiones
         self._snap = {"active": None, "pending": None, "mode": "auto", "locked": False, "alive": {}, "publishing": False, "health": {}, "cfg": dict(self.cfg)}
         self.ok_since = {"main": None, "backup": None}
         self.stop_ev = threading.Event()
@@ -198,6 +203,10 @@ class Program:
         # No bloquea: el hilo del conmutador cierra la salida al terminar (ver _loop).
         self.stop_ev.set()
         for s in self.sources.values(): s.stop_ev.set()
+
+    def cpu_seconds(self):
+        """(CPU de entradas, CPU del programa) acumulada en segundos."""
+        return sum(s.cpu_rd + s.cpu_an for s in self.sources.values()), self.cpu_prog
 
     def wait_stopped(self, timeout=2.0):
         """Espera (con tope) a que terminen los hilos tras stop(): evita cerrar el proceso con la librería de vídeo en uso."""
@@ -230,6 +239,15 @@ class Program:
 
     # ---------- paquetes ----------
     def on_packet(self, src, pkt):
+        c0 = time.thread_time(); src._c_after = c0
+        try:
+            self._on_packet(src, pkt)
+        finally:
+            end = time.thread_time()
+            src.cpu_an += src._c_after - c0
+            self.cpu_prog += end - src._c_after
+
+    def _on_packet(self, src, pkt):
         now = time.time()
         kind = pkt.stream.type
         src.buffer(pkt, kind)                              # copia del GOP (antes de que el reenvío consuma el paquete)
@@ -237,6 +255,7 @@ class Program:
             src.health.feed(pkt, kind, src, now)           # análisis de salud, fuera del bloqueo del motor
         except Exception as e:
             log.debug("salud %s: %s", src.role, e)
+        src._c_after = time.thread_time()
         with self.lock:
             if self.pending == src.role and kind == "video" and pkt.is_keyframe:
                 if self.out is None:
@@ -298,7 +317,9 @@ class Program:
         while not self.stop_ev.is_set():
             time.sleep(0.05)
             try:
+                c = time.thread_time()
                 with self.lock: self._decide(time.time())
+                self.cpu_prog += time.thread_time() - c
             except Exception as e:
                 log.exception("decisión: %s", e)
         with self.lock:

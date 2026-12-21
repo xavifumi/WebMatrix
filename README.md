@@ -27,6 +27,24 @@ Sin encoder real: `./scripts/test-sources.sh localhost NOMBRE_DEL_CANAL` simula 
 
 Publicar en un canal: SRT `srt://IP:8890?streamid=publish:CANAL/main:verneta:CLAVE`, RTMP `rtmp://IP:1935/CANAL/main?user=verneta&pass=CLAVE`.
 
+## Qué ves en el panel
+
+- **Barra lateral plegable:** el botón «‹‹ Encoger» la reduce a una columna de iniciales e iconos (se recuerda la elección).
+- **Chivato de recursos** en la barra superior, visible en casi todas las páginas: CPU y RAM del servidor (y GPU si hay `nvidia-smi` dentro del
+  contenedor) con color según el nivel. Al pulsarlo se abre el Resumen.
+- **Resumen → Recursos del servidor:** barra apilada de CPU por componente (entradas, programa, salidas, grabación, conversión y exportaciones,
+  MediaMTX, panel y resto), con el reparto por canal y qué hacer para reducir cada parte; y la memoria repartida igual. MediaMTX se mide porque
+  el contenedor del panel comparte el espacio de procesos con él (`pid: "service:mediamtx"` en `docker-compose.yml`); sin eso queda dentro de «Resto».
+  El servidor no usa la GPU (no reencoda), así que la GPU solo aparece si está disponible.
+- **Canal → Preview:** botones **Main · Backup · Program** para elegir qué señal ver, y un botón **REC** flotante con tres estados: gris
+  (desactivado), ámbar (grabación automática activada, empezará al recibir señal) y rojo parpadeante (grabando; muestra tiempo y tamaño).
+  Pulsar con señal graba al instante y deja la automática; pulsar sin señal solo activa la automática; pulsar de nuevo lo desactiva todo.
+- **Cajas Main y Backup** bajo el preview: estado, resolución, fps y códec, y el vúmetro de cada una.
+- **Datos de emisión** (de la señal elegida en el preview): Bitrate, RTT, pérdida y retransmisiones, gráfica de bitrate y un acordeón con el resumen
+  (resolución y fps) que al desplegarse muestra el códec y el resto de detalles.
+- **Salidas** en la columna derecha, en tarjetas: nombre, estado, bitrate, enviado, tiempo, interruptor de encendido y botón de editar.
+- **Datos de entrada:** elige RTMP o SRT y «Dos campos» o «URL completa» para ver solo lo que necesitas copiar.
+
 ## Conmutación main/backup
 
 Cada canal publica `canal/program`. El conmutador funciona **sin reencodar**: cambia de fuente reescribiendo los tiempos para que

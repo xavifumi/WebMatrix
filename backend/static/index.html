@@ -114,6 +114,46 @@ dialog label{display:block;margin-top:12px;color:var(--mu)}
 .rr.sel{border-color:var(--ac)}
 #tl{cursor:crosshair;touch-action:none}
 @media(max-width:900px){.rh{display:none}.rr{grid-template-columns:1fr 1fr}}
+.app{transition:grid-template-columns .15s}
+.app.col{grid-template-columns:72px 1fr}
+.ini{display:none;font-weight:700}
+.app.col .lb,.app.col aside h2{display:none}
+.app.col .ini{display:inline}
+.app.col aside{padding:20px 8px}
+.app.col .ch,.app.col .nv,.app.col #newch summary{justify-content:center;align-items:center;padding:10px 4px}
+.app.col .ch .row{justify-content:center}
+.chip{display:inline-flex;align-items:center;gap:14px;min-height:36px;padding:0 12px;border-radius:999px;font-size:13px}
+.cm{display:inline-flex;align-items:center;gap:6px}
+.mini{display:inline-block;width:42px;height:6px;border-radius:3px;background:var(--bd);overflow:hidden}
+.mini>i{display:block;height:100%;width:0;background:var(--ok)}
+.cm.warn .mini>i{background:var(--wn)}.cm.bad .mini>i{background:var(--er)}
+.cm.warn b{color:var(--wn)}.cm.bad b{color:var(--er)}
+.pvbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.pvbar h3{margin:0}
+.recbar{position:absolute;right:10px;top:10px;z-index:2;display:flex;align-items:center;gap:8px}
+.recfab{min-height:44px;min-width:44px;border-radius:999px;border:2px solid #9aa4af;background:rgba(0,0,0,.65);color:var(--tx);font-weight:700;padding:0 14px;display:inline-flex;align-items:center;gap:8px}
+.recfab i{width:12px;height:12px;border-radius:50%;background:#9aa4af;display:inline-block}
+.recfab.armed{border-color:var(--wn);color:var(--wn)}.recfab.armed i{background:var(--wn)}
+.recfab.on{border-color:#f87171;background:#7f1d1d;color:#fff}.recfab.on i{background:#f87171;animation:blink 1.2s infinite}
+@keyframes blink{50%{opacity:.3}}
+.recinfo{background:rgba(0,0,0,.72);border-radius:6px;padding:2px 8px;font-size:12px}
+.boxes{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.box{background:var(--sf2);border-radius:10px;padding:12px;min-width:0}
+.box .vm{grid-template-columns:1fr 170px;margin-top:10px}
+.vsrow{display:grid;grid-template-columns:1fr 170px;gap:12px}
+.acc{margin-top:14px;border-top:1px solid var(--bd)}
+.acc summary{cursor:pointer;display:flex;justify-content:space-between;align-items:center;min-height:44px;list-style:none}
+.acc summary::-webkit-details-marker{display:none}
+.acc summary::after{content:"▾";color:var(--mu);margin-left:10px}.acc[open] summary::after{content:"▴"}
+.oc{background:var(--sf2);border-radius:10px;padding:12px;margin-top:10px}
+.oc .st{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.oc .st div{display:flex;flex-direction:column}
+.cmp{display:flex;height:24px;border-radius:6px;overflow:hidden;background:var(--sf2)}
+.cmp>span{display:block;height:100%}
+.leg{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:8px 24px;margin-top:12px}
+.leg>div{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.sw{width:10px;height:10px;border-radius:2px;flex:none;display:inline-block}
+@media(max-width:900px){.boxes{grid-template-columns:1fr}.chip{display:none}}
 .vt.ok{color:var(--ok)}.vt.warn{color:var(--wn)}.vt.bad{color:var(--er)}.vt.off{color:var(--mu)}
 .ev{display:grid;grid-template-columns:70px 1fr;gap:12px}
 pre{background:var(--sf2);padding:12px;border-radius:8px;overflow:auto;margin:8px 0}
@@ -127,6 +167,10 @@ pre{background:var(--sf2);padding:12px;border-radius:8px;overflow:auto;margin:8p
 <span class="mu" id="srv">Conectando…</span>
 <span class="mu mono" id="ver"></span>
 <span class="sp"></span>
+<button type="button" id="resbtn" class="chip" aria-label="Uso de recursos del servidor: ver el detalle en el Resumen" title="Uso del servidor (pulsa para ver el detalle)">
+<span class="cm" id="cpu-wrap">CPU <b id="cpu-n">—</b><span class="mini"><i id="cpu-bar"></i></span></span>
+<span class="cm" id="ram-wrap">RAM <b id="ram-n">—</b><span class="mini"><i id="ram-bar"></i></span></span>
+<span class="cm" id="gpu-wrap" hidden>GPU <b id="gpu-n">—</b><span class="mini"><i id="gpu-bar"></i></span></span></button>
 <button type="button" id="bell" hidden aria-label="Ver alertas"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9a6 6 0 0112 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 004 0"/></svg><span id="bell-n"></span></button>
 <details class="pop">
 <summary class="btn">Consumo · <span id="u-sum">—</span> este mes</summary>
@@ -146,17 +190,18 @@ pre{background:var(--sf2);padding:12px;border-radius:8px;overflow:auto;margin:8p
 <button type="button" id="pw-open" style="width:100%;justify-content:flex-start;background:transparent;border-color:transparent">Cambiar contraseña</button>
 <button type="button" id="logout" style="width:100%;justify-content:flex-start;background:transparent;border-color:transparent">Cerrar sesión</button></div></details>
 </header>
-<aside class="sb"><button type="button" class="nv" id="nav-dash">Resumen</button>
+<aside class="sb"><button type="button" class="nv" id="sbtoggle" aria-label="Encoger o ampliar la barra lateral" aria-expanded="true"><span class="ic">«</span><span class="lb">Encoger</span></button>
+<button type="button" class="nv" id="nav-dash" title="Resumen"><span class="ini">▦</span><span class="lb">Resumen</span></button>
 <h2 style="margin-top:8px">Canales</h2><div id="chlist"></div>
-<details class="pop" id="newch" data-min="admin"><summary class="btn" style="width:100%;justify-content:center">Nuevo canal</summary>
+<details class="pop" id="newch" data-min="admin"><summary class="btn" style="width:100%;justify-content:center" title="Nuevo canal"><span class="lb">Nuevo canal</span><span class="ini">+</span></summary>
 <form class="pc" id="newform"><h3>Nuevo canal</h3>
 <label class="mu" for="chname">Nombre (minúsculas, números, - y _)</label>
 <input id="chname" class="in" required maxlength="40" pattern="[a-z0-9][a-z0-9_-]*" autocomplete="off" placeholder="evento">
 <div id="cherr" style="margin:8px 0;color:var(--er)" role="alert"></div>
 <button type="submit" class="pri">Crear canal</button></form></details>
 <h2 style="margin-top:16px">Gestión</h2>
-<button type="button" class="nv" id="nav-rec">Grabaciones</button>
-<button type="button" class="nv" id="nav-users" data-min="admin">Usuarios</button></aside>
+<button type="button" class="nv" id="nav-rec" title="Grabaciones"><span class="ini">●</span><span class="lb">Grabaciones</span></button>
+<button type="button" class="nv" id="nav-users" data-min="admin" title="Usuarios"><span class="ini">☰</span><span class="lb">Usuarios</span></button></aside>
 <main>
 <section class="pn" id="empty" hidden>
 <h3>Aún no hay canales</h3>
@@ -166,6 +211,16 @@ pre{background:var(--sf2);padding:12px;border-radius:8px;overflow:auto;margin:8p
 <div id="dashview" hidden style="display:flex;flex-direction:column;gap:20px">
 <div class="row" style="flex-wrap:wrap"><h1>Resumen</h1></div>
 <div class="kp" id="kp"></div>
+<section class="pn" id="resp"><h3>Recursos del servidor</h3>
+<div class="row mu" style="margin-bottom:6px"><span>CPU</span><span class="sp"></span><span id="cpusum"></span></div>
+<div class="cmp" id="cpubar" role="img" aria-label="Reparto de la CPU por componente"></div>
+<div class="leg" id="cpuleg"></div>
+<p class="mu" id="cpuadv" style="margin:12px 0 0"></p>
+<div class="row mu" style="margin:18px 0 6px"><span>Memoria</span><span class="sp"></span><span id="ramsum"></span></div>
+<div class="cmp" id="rambar" role="img" aria-label="Reparto de la memoria"></div>
+<div class="leg" id="ramleg"></div>
+<div id="gpubox" class="mu" style="margin-top:14px" hidden></div>
+</section>
 <section class="pn"><h3>Alertas</h3><div id="dal" style="display:flex;flex-direction:column;gap:8px"></div></section>
 <section><h3 style="margin:0 0 12px">Canales</h3><div class="cards" id="dcards"></div></section>
 </div>
@@ -223,30 +278,29 @@ pre{background:var(--sf2);padding:12px;border-radius:8px;overflow:auto;margin:8p
 </div>
 <div class="mu" id="note" hidden></div>
 <div class="cols">
+<div style="display:flex;flex-direction:column;gap:20px;min-width:0">
 <section class="pn">
-<h3>Preview</h3>
-<div class="vid"><span class="tag" id="vtag">PREVIEW</span><video id="vid" muted autoplay playsinline></video><div class="vmsg" id="vmsg"></div></div>
-<div class="ind" id="ind"></div>
-<div class="rec"><span class="dot" id="rec-dot"></span><b id="rec-txt">Sin grabar</b><span class="mono mu" id="rec-info"></span><span class="sp"></span>
-<label class="row" style="gap:6px" data-min="operator"><span class="mu">Automática</span><span class="tg"><input type="checkbox" role="switch" id="rec-auto" aria-label="Grabar automáticamente cuando haya programa"><i></i></span></label>
-<button type="button" id="rec-btn" data-min="operator">Grabar</button></div>
-<h3 style="margin:16px 0 0">Audio</h3>
-<div id="aud"></div>
+<div class="pvbar"><h3>Preview</h3>
+<div class="seg" role="radiogroup" aria-label="Señal que se ve en el preview"><label><input type="radio" name="pvsrc" value="main"><span>Main</span></label><label><input type="radio" name="pvsrc" value="backup"><span>Backup</span></label><label><input type="radio" name="pvsrc" value="program"><span>Program</span></label></div></div>
+<div class="vid"><span class="tag" id="vtag">PREVIEW</span>
+<div class="recbar"><span class="recinfo" id="recinfo" hidden></span><button type="button" class="recfab" id="recfab" data-min="operator" aria-label="Grabación"><i></i><span id="reclbl">REC</span></button></div>
+<video id="vid" muted autoplay playsinline></video><div class="vmsg" id="vmsg"></div></div>
+<div class="boxes" id="boxes"></div>
 </section>
-<section class="pn">
-<h3>Señal activa</h3>
-<dl id="sig"></dl>
+<section class="pn" id="qual">
+<h3 id="qtitle">Datos de emisión</h3>
 <div class="kpi" id="kpi"></div>
 <svg id="chart" viewBox="0 0 300 100" role="img" aria-label="Bitrate de entrada, últimos 5 minutos" style="width:100%;height:auto;background:var(--sf2);border-radius:8px"></svg>
 <div class="row mu" style="margin-top:8px;gap:20px"><span><span class="dot" style="background:var(--ac)"></span> Main</span><span><span class="dot a"></span> Backup</span><span class="sp"></span><span id="cmax"></span></div>
 <ul id="hints" style="margin-top:12px"></ul>
+<details class="acc" id="sigdet"><summary><b id="sigsum">—</b><span class="mu">Códec y detalles</span></summary><dl id="sig" style="margin-top:6px"></dl></details>
 </section>
 </div>
-<section class="pn" id="outs">
-<div class="row" style="margin-bottom:12px"><h3 style="margin:0">Salidas</h3><span class="mu" id="osum"></span><span class="sp"></span><button type="button" class="pri" id="oadd" data-min="admin">Añadir salida</button></div>
-<div class="oh"><span>Salida</span><span>Destino</span><span>Estado</span><span>Bitrate</span><span>Enviado</span><span>Tiempo</span><span></span><span></span></div>
+<section class="pn" id="outs" style="align-self:start">
+<div class="row" style="margin-bottom:4px"><h3 style="margin:0">Salidas</h3><span class="mu" id="osum"></span><span class="sp"></span><button type="button" class="pri" id="oadd" data-min="admin">Añadir</button></div>
 <div id="olist"></div>
 </section>
+</div>
 <section class="pn"><h3>Eventos</h3><ul id="events"></ul></section>
 </div>
 </main>
@@ -287,10 +341,12 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const nf = (x, d = 1) => Number(x).toLocaleString('es-ES', {minimumFractionDigits: d, maximumFractionDigits: d});
 const bytes = b => b >= 1e9 ? nf(b / 1e9, 2) + ' GB' : b >= 1e6 ? nf(b / 1e6, 1) + ' MB' : nf(b / 1e3, 0) + ' KB';
 const dur = s => { s = Math.max(0, Math.floor(s)); const p = n => String(n).padStart(2, '0'); return `${p(Math.floor(s / 3600))}:${p(Math.floor(s % 3600 / 60))}:${p(s % 60)}`; };
-const UI_VERSION = '0.4.1';
+const UI_VERSION = '0.5.0';
 const LAB = {main: 'Main', backup: 'Backup'};
 const host = () => { let v = ''; try { v = localStorage.getItem('vn_host') || ''; } catch (_) {} return v || (S && S.public.host) || location.hostname; };
 let S = null, sel = null, connKey = null;
+let pvSrc = 'program', proto = 'rtmp';
+try { pvSrc = localStorage.getItem('vn_pvsrc') || 'program'; proto = localStorage.getItem('vn_proto') || 'rtmp'; } catch (_) {}
 let fmt = 'split'; try { fmt = localStorage.getItem('vn_fmt') || 'split'; } catch (_) {}
 const pv = {key: null, pc: null, retryAt: 0};
 
@@ -304,14 +360,14 @@ const cp = (label, value) => `<button type="button" class="cp" data-copy="${esc(
 
 function connHtml(c) {
   const h = host(), P = S.public, local = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(h);
-  let html = `<div class="row"><h3 style="margin:0">Datos de entrada</h3><span class="sp"></span><div class="seg" role="radiogroup" aria-label="Formato de los datos"><label><input type="radio" name="fmt" value="split" ${fmt === 'split' ? 'checked' : ''}><span>Dos campos</span></label><label><input type="radio" name="fmt" value="url" ${fmt === 'url' ? 'checked' : ''}><span>URL completa</span></label></div></div><p class="mu" style="margin:8px 0 0">Pulsa un campo para copiarlo. «Dos campos» sirve para programas con servidor y clave (OBS, vMix…).</p><label class="mu" for="hostin" style="display:block;margin-top:12px">Dirección del servidor (la que usa tu encoder)</label><input id="hostin" class="in" value="${esc(h)}" placeholder="192.168.1.20" autocomplete="off">${local ? '<p style="color:var(--wn);margin:8px 0 0">«' + esc(h) + '» solo sirve en este equipo. Para emitir desde otro ordenador escribe aquí la IP del servidor.</p>' : ''}`;
+  let html = `<div class="row" style="flex-wrap:wrap;gap:10px"><h3 style="margin:0">Datos de entrada</h3><span class="sp"></span><div class="seg" role="radiogroup" aria-label="Protocolo"><label><input type="radio" name="cproto" value="rtmp" ${proto === 'rtmp' ? 'checked' : ''}><span>RTMP</span></label><label><input type="radio" name="cproto" value="srt" ${proto === 'srt' ? 'checked' : ''}><span>SRT</span></label></div><div class="seg" role="radiogroup" aria-label="Formato de los datos"><label><input type="radio" name="fmt" value="split" ${fmt === 'split' ? 'checked' : ''}><span>Dos campos</span></label><label><input type="radio" name="fmt" value="url" ${fmt === 'url' ? 'checked' : ''}><span>URL completa</span></label></div></div><p class="mu" style="margin:8px 0 0">Pulsa un campo para copiarlo. «Dos campos» sirve para programas con servidor y clave (OBS, vMix…).</p><label class="mu" for="hostin" style="display:block;margin-top:12px">Dirección del servidor (la que usa tu encoder)</label><input id="hostin" class="in" value="${esc(h)}" placeholder="192.168.1.20" autocomplete="off">${local ? '<p style="color:var(--wn);margin:8px 0 0">«' + esc(h) + '» solo sirve en este equipo. Para emitir desde otro ordenador escribe aquí la IP del servidor.</p>' : ''}`;
   for (const role of ['main', 'backup']) {
     const key = c.keys[role];
     const rtmpSrv = `rtmp://${h}:${P.rtmp}/${c.name}`, rtmpKey = `${role}?user=verneta&pass=${key}`;
     const srtSrv = `srt://${h}:${P.srt}`, sid = `publish:${c.name}/${role}:verneta:${key}`;
     const rows = fmt === 'split'
-      ? [['RTMP · Servidor', rtmpSrv], ['RTMP · Clave de retransmisión', rtmpKey], ['SRT · Servidor', srtSrv], ['SRT · Stream ID', sid]]
-      : [['RTMP · URL completa', `${rtmpSrv}/${rtmpKey}`], ['SRT · URL completa', `${srtSrv}?streamid=${sid}`]];
+      ? (proto === 'rtmp' ? [['Servidor', rtmpSrv], ['Clave de retransmisión', rtmpKey]] : [['Servidor', srtSrv], ['Stream ID', sid]])
+      : [['URL completa', proto === 'rtmp' ? `${rtmpSrv}/${rtmpKey}` : `${srtSrv}?streamid=${sid}`]];
     html += `<div class="row" style="margin-top:16px"><b>${LAB[role]}${role === 'backup' ? ' (opcional)' : ''}</b><span class="sp"></span><button type="button" data-min="admin" data-rotate="${role}">Regenerar clave</button></div>` + rows.map(([l, v]) => cp(l, v)).join('');
   }
   return html + '<div style="margin-top:18px"><button type="button" class="dg" data-min="admin" data-del>Eliminar canal</button></div>';
@@ -337,7 +393,16 @@ function chart(ins) {
   $('#cmax').textContent = `máx. ${nf(max, 1)} Mbps · 5 min`;
 }
 
+function setChip(id, v, warn, bad) {
+  const el = $('#' + id + '-wrap'); if (!el) return;
+  el.className = 'cm ' + (v == null ? '' : v >= bad ? 'bad' : v >= warn ? 'warn' : '');
+  $('#' + id + '-n').textContent = v == null ? '—' : nf(v, 0) + ' %'; $('#' + id + '-bar').style.width = (v == null ? 0 : Math.min(100, v)) + '%';
+}
 function render() {
+  const sy0 = S.system || {}, gpu0 = (S.resources || {}).gpu;
+  setChip('cpu', sy0.cpu == null ? null : sy0.cpu, 60, 85);
+  setChip('ram', sy0.mem_total ? sy0.mem_used / sy0.mem_total * 100 : null, 75, 90);
+  $('#gpu-wrap').hidden = !gpu0; if (gpu0) setChip('gpu', gpu0.util, 70, 90);
   const al = S.alerts || [];
   $('#bell').hidden = !al.length; $('#bell-n').textContent = al.length; $('#bell').style.color = al.some(a => a.level === 'bad') ? 'var(--er)' : 'var(--wn)';
   $('#ver').textContent = 'v' + UI_VERSION + (S.version && S.version !== UI_VERSION ? ' · versión antigua en caché: recarga con Ctrl+F5' : '');
@@ -353,7 +418,7 @@ function render() {
     const a = c.program && c.program.active, r = a ? c.inputs[a] : null;
     const col = !r ? 'r' : ({ok: 'g', warn: 'a', bad: 'r'}[r.health]);
     const sub = !r ? 'Sin señal' : `${a === 'main' ? 'Main' : 'Backup activo'} · ${nf(r.mbps)} Mbps`;
-    return `<button class="ch ${c.name === sel && view === 'channel' ? 'on' : ''}" data-ch="${esc(c.name)}"><span class="row"><span class="dot ${col}"></span><b>${esc(c.name)}</b></span><span class="mu mono">${sub}</span></button>`;
+    return `<button class="ch ${c.name === sel && view === 'channel' ? 'on' : ''}" data-ch="${esc(c.name)}" title="${esc(c.name)}"><span class="row"><span class="dot ${col}"></span><b class="lb">${esc(c.name)}</b><span class="ini">${esc(c.name.slice(0, 2).toUpperCase())}</span></span><span class="mu mono lb">${sub}</span></button>`;
   }).join('');
 
   $('#empty').hidden = chs.length > 0 || view !== 'channel';
@@ -369,48 +434,74 @@ function render() {
   if (view === 'users') { startPreview(null); if (Date.now() - lastUsers > 5000) loadUsers(); return; }
   if (!sel) { startPreview(null); return; }
 
-  const c = chs.find(x => x.name === sel), ins = c.inputs;
-  const pr = c.program || {};
-  const act = pr.active ? ins[pr.active] : (ins.main.online ? ins.main : ins.backup.online ? ins.backup : null);
+  const c = chs.find(x => x.name === sel), ins = c.inputs, pr = c.program || {};
   $('#title').textContent = c.name;
   $('#decision').innerHTML = pr.active ? `<span class="dot g"></span>Programa · ${LAB[pr.active]}${pr.mode !== 'auto' ? ' · forzado' : ''}${pr.locked ? ' · lock' : ''}` : '<span class="dot r"></span>Sin programa';
   document.querySelectorAll('input[name=swmode]').forEach(i => { i.checked = i.value === (pr.mode || 'auto'); });
   $('#lock').checked = !!pr.locked;
   const note = pr.pending ? `Cambiando a ${LAB[pr.pending]} en el próximo keyframe…` : (!pr.online ? 'El programa se publica en cuanto llega alguna señal.' : '');
   $('#note').textContent = note; $('#note').hidden = !note;
-  $('#ind').innerHTML = indHtml(ins.main) + indHtml(ins.backup);
   chart(ins);
-
-  const ck = c.name + host() + fmt + JSON.stringify(c.keys);
+  const ck = c.name + host() + fmt + proto + JSON.stringify(c.keys);
   if (connKey !== ck) { connKey = ck; $('#conn').innerHTML = connHtml(c); }
-  $('#vtag').textContent = pr.online ? 'PREVIEW · PROGRAMA' : 'PREVIEW';
-  const vc = act && act.video && act.video.codec;
-  startPreview(pr.online ? pr.path : null, {
-    wait: !pr.online && (ins.main.online || ins.backup.online) ? `Señal recibida: esperando el primer keyframe del encoder${act && act.gop ? ` (envía uno cada ${nf(act.gop, 0)} s)` : ''}…` : '',
-    unsupported: pr.online && vc && /265|HEVC/i.test(vc) ? 'El navegador no puede mostrar H265 por WebRTC. La señal, las salidas y la grabación funcionan; para ver el preview emite en H264.' : ''});
-  $('#hints').innerHTML = ((act && act.hints) || []).map(h => `<li class="al"><span class="dot a"></span><span>${esc(h)}</span></li>`).join('');
-  renderOutputs(c);
-  renderRecStrip(c);
 
-  const v = act && act.video, a = act && act.audio, s = act && act.srt;
+  // señal que se ve en el preview y de la que se muestran los datos
+  const progIn = pr.active ? ins[pr.active] : (ins.main.online ? ins.main : ins.backup.online ? ins.backup : null);
+  const srcIn = pvSrc === 'program' ? progIn : ins[pvSrc];
+  document.querySelectorAll('input[name=pvsrc]').forEach(i => { i.checked = i.value === pvSrc; });
+  for (const role of ['main', 'backup']) boxUpdate(role, ins[role], pr);
+  const vc = srcIn && srcIn.video && srcIn.video.codec;
+  const path = pvSrc === 'program' ? (pr.online ? pr.path : null) : (ins[pvSrc].online ? ins[pvSrc].path : null);
+  $('#vtag').textContent = 'PREVIEW · ' + (pvSrc === 'program' ? 'PROGRAMA' : LAB[pvSrc].toUpperCase());
+  startPreview(path, {
+    wait: pvSrc !== 'program' ? `Sin señal en ${LAB[pvSrc]}` : (!pr.online && (ins.main.online || ins.backup.online) ? `Señal recibida: esperando el primer keyframe del encoder${progIn && progIn.gop ? ` (envía uno cada ${nf(progIn.gop, 0)} s)` : ''}…` : ''),
+    unsupported: path && vc && /265|HEVC/i.test(vc) ? 'El navegador no puede mostrar H265 por WebRTC. La señal, las salidas y la grabación funcionan; para ver el preview emite en H264.' : ''});
+  renderRecFab(c);
+
+  // datos de emisión de la señal elegida
+  const v = srcIn && srcIn.video, a = srcIn && srcIn.audio, s = srcIn && srcIn.srt;
+  $('#qtitle').textContent = 'Datos de emisión · ' + (pvSrc === 'program' ? 'Programa' + (srcIn ? ` (${LAB[srcIn.role]})` : '') : LAB[pvSrc]);
+  $('#sigsum').textContent = v ? `${v.width}×${v.height} · ${srcIn.fps ? nf(srcIn.fps, 0) + ' fps' : '— fps'}` : 'sin señal';
   const row = (k, x) => `<dt>${k}</dt><dd>${x}</dd>`;
-  $('#sig').innerHTML = act ? [
-    row('Protocolo', esc(act.protocol)),
+  $('#sig').innerHTML = srcIn ? [
+    row('Protocolo', esc(srcIn.protocol)),
     row('Vídeo', v ? `${esc(v.codec)} ${esc(v.profile || '')}${v.level ? '@' + esc(v.level) : ''}` : '—'),
     row('Resolución', v ? `${v.width}×${v.height}` : '—'),
-    row('FPS · GOP', act.fps ? `${nf(act.fps, 0)} fps · ${act.gop ? nf(act.gop, 1) + ' s' : '—'}` : '—'),
+    row('FPS · GOP', srcIn.fps ? `${nf(srcIn.fps, 0)} fps · ${srcIn.gop ? nf(srcIn.gop, 1) + ' s' : '—'}` : '—'),
     row('Audio', a ? `${esc(a.codec)} ${nf(a.sampleRate / 1000, 0)} kHz · ${a.channels} can.` : 'sin audio'),
-    row('Tramas con error', act.errors),
-    row('Lectores', act.readers),
-    row('Origen', s ? esc(s.remote) : '—'),
-    row('Tiempo activo', act.since ? dur((Date.now() - Date.parse(act.since)) / 1000) : '—')
+    row('Tramas con error', srcIn.errors), row('Lectores', srcIn.readers), row('Origen', s ? esc(s.remote) : '—'),
+    row('Tiempo activo', srcIn.since ? dur((Date.now() - Date.parse(srcIn.since)) / 1000) : '—')
   ].join('') : row('Estado', 'sin señal');
-  $('#kpi').innerHTML = [['Bitrate', act ? nf(act.mbps) + ' Mbps' : '—'], ['RTT', s ? nf(s.rtt, 1) + ' ms' : '—'],
-    ['Pérdida', s ? nf(s.loss_pct, 2) + ' %' : act ? 'no aplica' : '—'], ['Retrans.', s ? s.retrans : '—']]
+  $('#kpi').innerHTML = [['Bitrate', srcIn ? nf(srcIn.mbps) + ' Mbps' : '—'], ['RTT', s ? nf(s.rtt, 1) + ' ms' : '—'],
+    ['Pérdida', s ? nf(s.loss_pct, 2) + ' %' : srcIn ? 'no aplica' : '—'], ['Retrans.', s ? s.retrans : '—']]
     .map(([k, x]) => `<div><span class="mu">${k}</span><b>${x}</b></div>`).join('');
-
+  $('#hints').innerHTML = ((srcIn && srcIn.hints) || []).map(h => `<li class="al"><span class="dot a"></span><span>${esc(h)}</span></li>`).join('');
+  renderOutputs(c);
   const evs = S.events.filter(e => e.channel === sel).slice(0, 12);
   $('#events').innerHTML = evs.map(e => `<li class="ev"><span class="mono mu">${new Date(e.ts).toLocaleTimeString('es-ES')}</span><span>${esc(e.message)}</span></li>`).join('') || '<li class="mu">Sin eventos</li>';
+}
+
+function boxUpdate(role, i, pr) {
+  const g = x => $(`#bx-${role}-${x}`); if (!g('dot')) return;
+  let dot = '', st;
+  if (!i.configured) st = 'sin configurar';
+  else if (!i.online) { dot = 'r'; st = 'sin señal'; }
+  else { dot = {ok: 'g', warn: 'a', bad: 'r'}[i.health]; st = 'recibiendo · ' + i.reason; }
+  g('dot').className = 'dot ' + dot; g('st').textContent = st; g('act').hidden = pr.active !== role;
+  g('br').textContent = i.online ? nf(i.mbps) + ' Mbps' : '';
+  const v = i.video, a = i.audio;
+  g('vid').textContent = i.online && v ? `${v.width}×${v.height} · ${i.fps ? nf(i.fps, 0) + ' fps' : '—'} · ${v.codec}${a ? ' · ' + a.codec : ''} · ${i.protocol}` : '';
+}
+
+function renderRecFab(c) {
+  const r = c.recording || {}, st = r.state || 'off', cur = r.current, on = st === 'recording', armed = !on && (r.on || r.auto);
+  const b = $('#recfab'); b.className = ('recfab ' + (on ? 'on' : armed ? 'armed' : '')).trim();
+  $('#reclbl').textContent = on ? 'REC' : armed ? 'AUTO' : 'REC';
+  b.title = on ? 'Grabando: pulsa para detener' : armed ? 'Grabación automática activada: empezará al recibir señal. Pulsa para desactivarla' : 'Activar la grabación';
+  b.dataset.state = on ? 'on' : armed ? 'armed' : 'off'; b.dataset.online = c.program && c.program.online ? '1' : '';
+  const info = $('#recinfo');
+  info.hidden = !(on || armed);
+  info.textContent = on ? dur(Date.now() / 1000 - (cur ? cur.start : r.since)) + (cur ? ' · ' + bytes(cur.size) : '') : 'Empezará al recibir señal';
 }
 
 function stopPreview() {
@@ -485,8 +576,11 @@ $('#newform').addEventListener('submit', async e => {
 });
 const pct = v => Math.max(0, Math.min(100, (v + 60) / 60 * 100));
 const hold = {}, win = {}, mst = {};
-$('#aud').innerHTML = ['main', 'backup'].map(role => `<div class="vm" data-vm="${role}"><b>${LAB[role]}</b><div class="vb"><div class="mb"><i class="cv"></i><b class="pk"></b></div><div class="mb"><i class="cv"></i><b class="pk"></b></div></div><span class="vt mono"></span></div>`).join('')
-  + `<div class="vm"><span></span><div class="vs">${[[-60, '-60'], [-40, '-40'], [-20, '-20'], [-10, '-10'], [-6, '-6'], [0, '0 dB']].map(([v, t]) => `<span style="left:${pct(v)}%">${t}</span>`).join('')}</div><span></span></div>`;
+const SCALE = [[-60, '-60'], [-40, '-40'], [-20, '-20'], [-10, '-10'], [-6, '-6'], [0, '0 dB']].map(([v, t]) => `<span style="left:${pct(v)}%">${t}</span>`).join('');
+$('#boxes').innerHTML = ['main', 'backup'].map(role => `<div class="box"><div class="row"><span class="dot" id="bx-${role}-dot"></span><b>${LAB[role]}</b><span class="badge" id="bx-${role}-act" hidden>En programa</span><span class="sp"></span><span class="mono mu" id="bx-${role}-br"></span></div>
+<div class="mu" id="bx-${role}-st" style="margin-top:4px"></div><div class="mono" id="bx-${role}-vid" style="margin-top:2px;font-size:12px"></div>
+<div class="vm" data-vm="${role}"><div class="vb"><div class="mb"><i class="cv"></i><b class="pk"></b></div><div class="mb"><i class="cv"></i><b class="pk"></b></div></div><span class="vt mono"></span></div>
+<div class="vsrow"><div class="vs">${SCALE}</div><span></span></div></div>`).join('');
 
 function meterFrame(data) {
   if (!S) return;
@@ -535,20 +629,20 @@ const OST = {live: ['g', 'Conectada'], connecting: ['a', 'Conectando…'], retry
 const maskUrl = o => o.url + (o.key ? '/••••' : '');
 const pullUrl = (o, ch) => o.protocol === 'srt' ? `srt://${host()}:${S.public.srt}?streamid=read:${ch}/program` : `rtmp://${host()}:${S.public.rtmp}/${ch}/program`;
 function outRow(o, ch) {
-  const dest = o.kind === 'pull'
-    ? `<button type="button" class="cp" data-copy="${esc(pullUrl(o, ch))}"><span class="v"><span class="mono">${esc(pullUrl(o, ch))}</span></span><span class="cc">Copiar</span></button>`
-    : `<div class="url mono"><span>${esc(maskUrl(o))}</span></div>`;
-  return `<div class="or" data-oid="${o.id}"><div><b>${esc(o.name)}</b><span class="mu">${o.kind === 'push' ? 'Push' : 'Pull'} ${o.protocol.toUpperCase()}</span></div><div>${dest}</div><div data-f="st"></div><div data-f="br"></div><div data-f="sent"></div><div data-f="time"></div><label class="tg" data-min="operator"><input type="checkbox" role="switch" data-otoggle="${o.id}" ${o.enabled ? 'checked' : ''} aria-label="Activar ${esc(o.name)}"><i></i></label><button type="button" data-min="admin" data-oedit="${o.id}">Editar</button></div>`;
+  const pull = o.kind === 'pull';
+  const stats = pull
+    ? `<button type="button" class="cp" data-copy="${esc(pullUrl(o, ch))}" style="margin-top:10px"><span class="v"><span class="mono">${esc(pullUrl(o, ch))}</span></span><span class="cc">Copiar</span></button>`
+    : `<div class="st"><div><span class="mu">Bitrate</span><b data-f="br">—</b></div><div><span class="mu">Enviado</span><b data-f="sent">—</b></div><div><span class="mu">Tiempo</span><b data-f="time">—</b></div></div>`;
+  return `<div class="oc" data-oid="${o.id}"><div class="row"><label class="tg" data-min="operator"><input type="checkbox" role="switch" data-otoggle="${o.id}" ${o.enabled ? 'checked' : ''} aria-label="Activar ${esc(o.name)}"><i></i></label><div style="min-width:0;flex:1"><b>${esc(o.name)}</b><div class="mu">${pull ? 'Pull' : 'Push'} ${o.protocol.toUpperCase()}</div></div><button type="button" data-min="admin" data-oedit="${o.id}">Editar</button></div><div data-f="st" style="margin-top:8px"></div>${stats}</div>`;
 }
 function updOut(o) {
   const el = document.querySelector(`[data-oid="${o.id}"]`); if (!el) return;
   const st = o.status || {}, [dot, label] = o.enabled ? (OST[st.state] || ['', '—']) : ['', 'Apagada'];
-  const err = o.enabled && st.state === 'retry' && st.error ? `<small class="mu" title="${esc(st.error)}">${esc(st.error)}</small>` : '';
+  const err = o.enabled && st.state === 'retry' && st.error ? `<small class="mu" style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(st.error)}">${esc(st.error)}</small>` : '';
   const live = o.kind === 'push' && o.enabled && st.state === 'live';
-  el.querySelector('[data-f=st]').innerHTML = `<span><span class="dot ${dot}"></span> ${esc(label)}${st.state === 'retry' ? ` (${st.attempts})` : ''}</span>${err}`;
-  el.querySelector('[data-f=br]').textContent = live ? nf(st.bitrate_kbps / 1000) + ' Mbps' : '—';
-  el.querySelector('[data-f=sent]').textContent = o.kind === 'push' && st.sent ? bytes(st.sent) : '—';
-  el.querySelector('[data-f=time]').textContent = live && st.since ? dur(Date.now() / 1000 - st.since) : '—';
+  const q = f => el.querySelector(`[data-f=${f}]`), set = (f, t) => { const n = q(f); if (n) n.textContent = t; };
+  q('st').innerHTML = `<span><span class="dot ${dot}"></span> ${esc(label)}${st.state === 'retry' ? ` (${st.attempts})` : ''}</span>${err}`;
+  set('br', live ? nf(st.bitrate_kbps / 1000) + ' Mbps' : '—'); set('sent', o.kind === 'push' && st.sent ? bytes(st.sent) : '—'); set('time', live && st.since ? dur(Date.now() / 1000 - st.since) : '—');
 }
 function renderOutputs(c) {
   const outs = c.outputs || [], key = c.name + host() + JSON.stringify(outs.map(o => [o.id, o.name, o.kind, o.protocol, o.enabled, o.url, o.key]));
@@ -577,6 +671,8 @@ document.addEventListener('change', async e => {
     connKey = null; outKey = null; render();
   }
   else if (t.name === 'swmode' || t.id === 'lock') postMode();
+  else if (t.name === 'pvsrc') { pvSrc = t.value; try { localStorage.setItem('vn_pvsrc', pvSrc); } catch (_) {} stopPreview(); pv.retryAt = 0; if (S) render(); }
+  else if (t.name === 'cproto') { proto = t.value; try { localStorage.setItem('vn_proto', proto); } catch (_) {} connKey = null; if (S) render(); }
   else if (t.id === 'od-type') syncDlg();
   else if (t.dataset && t.dataset.otoggle) {
     const r = await fetch('/api/outputs/' + t.dataset.otoggle, {method: 'PATCH', headers: JH, body: JSON.stringify({enabled: t.checked})});
@@ -612,15 +708,6 @@ const curSess = () => R && R.sessions.find(x => x.id === rsel);
 const dayRange = () => { const v = $('#rf-day').value; if (!v) return null; const [y, m, d] = v.split('-').map(Number), a = new Date(y, m - 1, d).getTime() / 1000; return [a, a + 86400]; };
 const visible = () => { const r = dayRange(); return R.sessions.filter(x => !r || (x.start < r[1] && x.start + x.duration > r[0])); };
 
-function renderRecStrip(c) {
-  const r = c.recording || {}, st = r.state || 'off', cur = r.current;
-  $('#rec-dot').className = 'dot ' + (st === 'recording' ? 'r' : st === 'waiting' ? 'a' : '');
-  $('#rec-txt').textContent = st === 'recording' ? 'Grabando' : st === 'waiting' ? 'Esperando programa…' : (r.auto ? 'Automática · sin programa' : 'Sin grabar');
-  $('#rec-info').textContent = st === 'recording' ? dur(Date.now() / 1000 - (cur ? cur.start : r.since)) + (cur ? ' · ' + bytes(cur.size) : '') : '';
-  $('#rec-auto').checked = !!r.auto;
-  $('#rec-btn').textContent = st !== 'off' ? 'Detener' : 'Grabar';
-  $('#rec-btn').dataset.state = st;
-}
 function fillRecChannels() {
   const key = S.channels.map(c => c.name).join(',');
   if (key === chKey) return; chKey = key;
@@ -701,11 +788,12 @@ document.addEventListener('click', async e => {
   const t = e.target;
   if (t.closest('#nav-rec')) { location.hash = '#/recordings'; return; }
   if (t.closest('#nav-users')) { location.hash = '#/users'; return; }
-  if (t.closest('#nav-dash') || t.closest('#bell')) { view = 'dash'; if (location.hash) history.replaceState(null, '', location.pathname); render(); return; }
-  if (t.closest('#rec-btn')) {
-    const stop = t.closest('#rec-btn').dataset.state !== 'off';
-    await fetch(`/api/channels/${encodeURIComponent(sel)}/record`, {method: 'POST', headers: JH, body: JSON.stringify(stop ? {on: false, auto: false} : {on: true})}); poll(); return;
+  if (t.closest('#nav-dash') || t.closest('#bell') || t.closest('#resbtn')) { view = 'dash'; if (location.hash) history.replaceState(null, '', location.pathname); render(); return; }
+  if (t.closest('#recfab')) {
+    const b = t.closest('#recfab'), stop = b.dataset.state !== 'off';
+    await fetch(`/api/channels/${encodeURIComponent(sel)}/record`, {method: 'POST', headers: JH, body: JSON.stringify(stop ? {on: false, auto: false} : {on: !!b.dataset.online, auto: true})}); poll(); return;
   }
+  if (t.closest('#sbtoggle')) { try { localStorage.setItem('vn_sb', document.querySelector('.app').classList.contains('col') ? '0' : '1'); } catch (_) {} applySb(); return; }
   const pl = t.closest('[data-rplay]'); if (pl) { selectRec(+pl.dataset.rplay); return; }
   const dl = t.closest('[data-rdl],#rv-dl');
   if (dl) { const id = dl.dataset.rdl ? +dl.dataset.rdl : rsel; if (!id) return; const u = await waitUrl(id); if (u) location.href = u + '?download=1'; else alert('No hay datos guardados que descargar todavía.'); return; }
@@ -792,7 +880,33 @@ document.addEventListener('click', e => {
   if (p) { const pw = prompt('Nueva contraseña (mínimo 8 caracteres). Se cerrarán las sesiones de ese usuario.'); if (pw) userCall('/api/users/' + p.dataset.upw, 'PATCH', {password: pw}); }
   if (x && confirm('¿Eliminar este usuario?')) userCall('/api/users/' + x.dataset.udel, 'DELETE');
 });
+const TIPS = {inputs: 'Lectura de las entradas, análisis de imagen congelada o negra y vúmetros. Se reduce con FREEZE_MODE=smart, o bajando la resolución y los fps en el encoder.',
+  program: 'Reenvío de la entrada activa a program y decisiones de conmutación.', outputs: 'Un ffmpeg por salida push activa (sin reencodar): apaga las que no uses.',
+  record: 'Un ffmpeg por canal que graba (sin reencodar).', convert: 'Exportaciones y preparación de grabaciones para reproducirlas. Las exportaciones «Preciso» reencodan y consumen más.',
+  mediamtx: 'Recepción de las entradas, conversión de protocolos y WebRTC del preview. Sube con más espectadores.', api: 'El propio panel y su API.',
+  other: 'Otros procesos del equipo (también tus encoders si están en el mismo equipo).'};
+function renderRes() {
+  const rs = S.resources, el = $('#resp'); if (!rs) { el.hidden = true; return; } el.hidden = false;
+  const cats = rs.cpu.cats;
+  $('#cpusum').textContent = `${nf(rs.cpu.total, 0)} % usado · ${rs.ncpu} núcleo${rs.ncpu > 1 ? 's' : ''}`;
+  $('#cpubar').innerHTML = cats.filter(c => c.pct >= 0.1).map(c => `<span title="${esc(c.label)}: ${nf(c.pct, 1)} %" style="width:${c.pct}%;background:${c.color}"></span>`).join('');
+  $('#cpuleg').innerHTML = cats.map(c => {
+    const chs = Object.entries(c.by_channel).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)} ${nf(v, 1)} %`).join(' · ');
+    const note = c.key === 'mediamtx' && !rs.mediamtx_visible ? '<span class="mu">no medible desde aquí: queda en «Resto del sistema»</span>' : chs ? `<span class="mu">${chs}</span>` : '';
+    return `<div title="${esc(TIPS[c.key] || '')}"><span class="sw" style="background:${c.color}"></span><span>${esc(c.label)}</span><b class="mono">${nf(c.pct, 1)} %</b>${note}</div>`;
+  }).join('');
+  const top = cats.filter(c => c.key !== 'other').sort((a, b) => b.pct - a.pct)[0];
+  $('#cpuadv').textContent = top && top.pct >= 1 ? `Lo que más consume ahora: ${top.label} (${nf(top.pct, 1)} %). ${TIPS[top.key]}` : 'Consumo bajo.';
+  const ram = rs.ram, rc = ['#60a5fa', '#fb923c', '#94a3b8', '#475569'];
+  if (ram) {
+    $('#ramsum').textContent = `${bytes(ram.used)} de ${bytes(ram.total)}`;
+    $('#rambar').innerHTML = ram.parts.map((p, i) => `<span title="${esc(p.label)}: ${bytes(p.bytes)}" style="width:${p.bytes / ram.total * 100}%;background:${rc[i]}"></span>`).join('');
+    $('#ramleg').innerHTML = ram.parts.map((p, i) => `<div><span class="sw" style="background:${rc[i]}"></span><span>${esc(p.label)}</span><b class="mono">${bytes(p.bytes)}</b></div>`).join('');
+  }
+  $('#gpubox').hidden = !rs.gpu; if (rs.gpu) $('#gpubox').textContent = `GPU: ${nf(rs.gpu.util, 0)} % · memoria ${bytes(rs.gpu.mem_used)} de ${bytes(rs.gpu.mem_total)}`;
+}
 function renderDash() {
+  renderRes();
   const chs = S.channels, sy = S.system || {}, T = S.totals || {}, al = S.alerts || [], d = S.disk;
   const live = chs.filter(c => c.program && c.program.online).length, bk = chs.filter(c => c.program && c.program.active === 'backup').length;
   const recs = chs.filter(c => c.recording && c.recording.state === 'recording').length;
@@ -812,6 +926,11 @@ function renderDash() {
 <dt>Grabación</dt><dd>${rtxt}</dd><dt>Salidas</dt><dd>${pu.filter(o => o.status.state === 'live').length} de ${pu.length} conectadas</dd><dt>Espectadores</dt><dd>${pr.readers || 0}</dd></dl></button>`;
   }).join('') || '<p class="mu">Aún no hay canales. Crea el primero con «Nuevo canal».</p>';
 }
+function applySb() {
+  let c = false; try { c = localStorage.getItem('vn_sb') === '1'; } catch (_) {}
+  document.querySelector('.app').classList.toggle('col', c); $('#sbtoggle').setAttribute('aria-expanded', String(!c)); $('#sbtoggle .ic').textContent = c ? '»' : '«';
+}
+applySb();
 boot(); setInterval(poll, 2000);
 </script>
 </body>

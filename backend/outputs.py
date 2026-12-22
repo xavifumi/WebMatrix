@@ -26,6 +26,7 @@ async def run(o, read_url, st):
         try:
             proc = await asyncio.create_subprocess_exec(*command(o, read_url), stdout=asyncio.subprocess.PIPE,
                                                         stderr=asyncio.subprocess.PIPE)
+            st["pid"] = proc.pid
 
             async def read_err():
                 nonlocal err
@@ -66,7 +67,7 @@ def reconcile(rows, read_url_fn):
         if oid not in runners:
             st = {"state": "connecting", "attempts": 0, "error": "", "sent": 0, "bitrate_kbps": 0, "since": None}
             sig = tuple(sorted((k, str(v)) for k, v in o.items() if k in ("channel", "protocol", "url", "key")))
-            runners[oid] = {"sig": sig, "st": st, "task": asyncio.create_task(run(o, read_url_fn(o["channel"]), st))}
+            runners[oid] = {"ch": o["channel"], "sig": sig, "st": st, "task": asyncio.create_task(run(o, read_url_fn(o["channel"]), st))}
 
 
 def status(oid):

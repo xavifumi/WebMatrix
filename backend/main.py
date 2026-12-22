@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 import outputs
 import recordings
+import resources
 import security
 from switcher import Program
 
@@ -97,6 +98,7 @@ async def run_meter(name):
         proc = None
         try:
             proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+            m["pid"] = proc.pid
             peak, rms = {}, {}
             async for raw in proc.stdout:
                 line = raw.decode(errors="ignore").strip()
@@ -408,6 +410,23 @@ async def rec_tick():
         recordings.cleanup()
 
 
+def res_tick():
+    """Reparte la CPU y la memoria por componente (ver resources.py)."""
+    g = {"inputs": {}, "outputs": {}, "record": {}, "convert": {}}
+    for r in outputs.runners.values():
+        if r["st"].get("pid"):
+            g["outputs"].setdefault(r.get("ch", "?"), []).append(r["st"]["pid"])
+    for ch, r in recordings.rec.items():
+        if r["st"].get("pid"):
+            g["record"].setdefault(ch, []).append(r["st"]["pid"])
+    for pid, ch in list(recordings.conv_pids.items()):
+        g["convert"].setdefault(ch, []).append(pid)
+    for name, m in meters.items():
+        if m.get("pid"):
+            g["inputs"].setdefault(name.split("/")[0], []).append(m["pid"])
+    view["resources"] = resources.sample(time.time(), g, {ch: p.cpu_seconds() for ch, p in programs.items()}, view.get("system", {}))
+
+
 async def loop():
     async with httpx.AsyncClient(timeout=3) as c:
         while True:
@@ -416,6 +435,7 @@ async def loop():
                 outputs.reconcile(output_rows(), read_url)
                 await rec_tick()
                 view["system"] = sys_sample()
+                res_tick()
             except Exception as e:
                 view.update(ok=False, error=type(e).__name__)
             await asyncio.sleep(INTERVAL)
@@ -434,7 +454,7 @@ async def lifespan(_):
         p.wait_stopped(2.0)
 
 
-VERSION = "0.4.1"
+VERSION = "0.5.0"
 app = FastAPI(lifespan=lifespan)
 
 
@@ -542,7 +562,7 @@ async def auth(req: Request):
             ok = proto == "rtsp" or (proto == "webrtc" and security.check_preview_token(tok, path)) or bool(db.execute(
                 "select 1 from outputs where channel=? and kind='pull' and protocol=? and enabled=1", (ch, proto)).fetchone())
         else:
-            ok = bool(row) and proto == "rtsp"
+            ok = bool(row) and (proto == "rtsp" or (proto == "webrtc" and security.check_preview_token(tok, path)))   # preview de main/backup con token
     else:
         ok = False
     return Response(status_code=200 if ok else 401)
@@ -826,7 +846,7 @@ async def my_password(request: Request):
 @app.get("/api/preview-token")
 def preview_token(path: str, request: Request):
     ch, _, role = path.rpartition("/")
-    if role != "program" or not exists_channel(ch):
+    if role not in ("main", "backup", "program") or not exists_channel(ch):
         raise HTTPException(404, "Ruta no válida")
     return {"token": security.preview_token(path)}
 

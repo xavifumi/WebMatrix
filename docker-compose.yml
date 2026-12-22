@@ -17,6 +17,7 @@ services:
 
   app:
     build: ./backend
+    pid: "service:mediamtx"      # comparte el espacio de procesos con MediaMTX para poder medir su CPU y su memoria en el Resumen
     restart: unless-stopped
     environment:
       MEDIAMTX_API: http://mediamtx:9997
